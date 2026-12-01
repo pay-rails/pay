@@ -29,6 +29,7 @@ module Pay
 
     store_accessor :data, :subtotal
     store_accessor :data, :tax
+    store_accessor :data, :receipt_sent_at
 
     # Helpers for payment processors
     %w[braintree stripe paddle_billing paddle_classic lemon_squeezy fake_processor].each do |processor_name|
@@ -51,6 +52,15 @@ module Pay
     def sync!(**options)
       self.class.sync(processor_id, **options)
       reload
+    end
+
+    # Processors can deliver the same webhook more than once, and retry one they think failed
+    # even after it was handled, so the receipt is claimed under a lock before it's sent.
+    def send_receipt
+      return unless Pay.send_email?(:receipt, self)
+
+      claimed = with_lock { receipt_sent_at.nil? && update!(receipt_sent_at: Time.current) }
+      Pay.mailer.with(pay_customer: customer, pay_charge: self).receipt.deliver_later if claimed
     end
 
     def refunded?

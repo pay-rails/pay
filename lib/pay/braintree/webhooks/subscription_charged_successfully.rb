@@ -14,9 +14,7 @@ module Pay
           charge = subscription.transactions.first
           pay_charge = Pay::Braintree::Charge.sync(charge.id, object: charge)
 
-          if pay_charge && Pay.send_email?(:receipt, pay_charge)
-            Pay.mailer.with(pay_customer: pay_subscription.customer, pay_charge: pay_charge).receipt.deliver_later
-          end
+          pay_charge&.send_receipt
         end
       end
     end

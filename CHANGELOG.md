@@ -2,6 +2,8 @@
 
 ### Unreleased
 
+* Stripe `charge.succeeded` and Braintree `subscription_charged_successfully` webhooks send a charge's receipt once, even when the webhook is delivered more than once. `Pay::Charge#send_receipt` stores `receipt_sent_at` in the charge's `data`
+
 ### 13.4.4
 
 * Paddle Billing and Lemon Squeezy `swap` raise `Pay::PaddleBilling::Error` and `Pay::LemonSqueezy::Error` instead of the raw gem errors, like their other subscription methods #1321
