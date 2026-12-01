@@ -2,6 +2,8 @@
 
 ### Unreleased
 
+### 13.4.5
+
 * Stripe `charge.succeeded` and Braintree `subscription_charged_successfully` webhooks send a charge's receipt once, even when the webhook is delivered more than once. `Pay::Charge#send_receipt` stores `receipt_sent_at` in the charge's `data`
 
 ### 13.4.4
