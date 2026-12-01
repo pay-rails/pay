@@ -29,8 +29,6 @@ module Pay
 
     store_accessor :data, :subtotal
     store_accessor :data, :tax
-
-    # When the receipt went out, so a webhook delivered twice doesn't send it again
     store_accessor :data, :receipt_sent_at
 
     # Helpers for payment processors
