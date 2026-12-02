@@ -2,6 +2,8 @@
 
 ### Unreleased
 
+* `Pay::Webhooks::ProcessJob` and `Pay::CustomerSyncJob` run `:pay_webhooks_process_job` and `:pay_customer_sync_job` load hooks, so an initializer can set their queue or retries with `ActiveSupport.on_load` without loading Active Job while the app boots
+
 ### 13.4.5
 
 * Stripe `charge.succeeded` and Braintree `subscription_charged_successfully` webhooks send a charge's receipt once, even when the webhook is delivered more than once. `Pay::Charge#send_receipt` stores `receipt_sent_at` in the charge's `data`

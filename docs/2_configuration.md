@@ -197,6 +197,14 @@ Configure `config.active_job.queue_adapter` for your app. With adapters such as 
 config.active_job.queue_adapter = :sidekiq
 ```
 
+Both jobs run a load hook, so an initializer can change their queue or retries without loading Active Job while the app boots:
+
+```ruby
+# config/initializers/pay.rb
+ActiveSupport.on_load(:pay_webhooks_process_job) { queue_as :billing }
+ActiveSupport.on_load(:pay_customer_sync_job) { queue_as :low }
+```
+
 ## Ractors
 
 Rails main has an experimental `Rails.application.ractorize!` that serves requests from Ruby 4.0 Ractors. Before Rails shares the application with Ractors it runs `Pay.make_shareable!`, which resolves the processor credentials, warms lazily built values and deep-freezes the whole configuration. Configuration can't change after that point.
