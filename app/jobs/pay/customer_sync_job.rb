@@ -9,3 +9,5 @@ module Pay
     end
   end
 end
+
+ActiveSupport.run_load_hooks :pay_customer_sync_job, Pay::CustomerSyncJob
