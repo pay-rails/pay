@@ -30,10 +30,7 @@ module Pay
           return unless (pay_customer = find_pay_customer(payment_method.customer, customer: customer))
           stripe_account ||= pay_customer.stripe_account
 
-          if default.nil?
-            default_payment_method_id = pay_customer.api_record.invoice_settings&.default_payment_method
-            default = (id == default_payment_method_id)
-          end
+          default = (id == pay_customer.api_record.invoice_settings&.default_payment_method) if default.nil?
 
           attributes = extract_attributes(payment_method).merge(default: default, stripe_account: stripe_account)
 

@@ -75,18 +75,13 @@ module Pay
 
           # Update or create the subscription
           pay_subscription = find_by(customer: pay_customer, processor_id: subscription.id)
-          if pay_subscription
-            # If pause behavior is changing to `void`, record the pause start date
-            # Any other pause status (or no pause at all) should have nil for start
-            if pay_subscription.pause_behavior != attributes[:pause_behavior]
-              attributes[:pause_starts_at] = if attributes[:pause_behavior] == "void"
-                Time.at(subscription.items.first.current_period_end)
-              end
-            end
+          if pay_subscription&.pause_behavior != attributes[:pause_behavior]
+            attributes[:pause_starts_at] = (Time.at(subscription.items.first.current_period_end) if attributes[:pause_behavior] == "void")
+          end
 
+          if pay_subscription
             pay_subscription.with_lock { pay_subscription.update!(attributes) }
           else
-            attributes[:pause_starts_at] = Time.at(subscription.items.first.current_period_end) if attributes[:pause_behavior] == "void"
             # Allow setting the subscription name in metadata, otherwise use the default
             name ||= subscription.metadata["pay_name"] || Pay.default_product_name
             pay_subscription = create!(attributes.merge(customer: pay_customer, name: name, processor_id: subscription.id))
@@ -115,19 +110,19 @@ module Pay
         raise Pay::Stripe::Error, e
       end
 
+      EXPAND = Pay.make_shareable([
+        "default_payment_method",
+        "discounts",
+        "latest_invoice.confirmation_secret",
+        "latest_invoice.payments",
+        "latest_invoice.total_discount_amounts.discount",
+        "pending_setup_intent",
+        "schedule"
+      ])
+
       # Common expand options for all requests that create, retrieve, or update a Stripe Subscription
-      def self.expand_options(expand = nil)
-        {
-          expand: Array(expand) | [
-            "default_payment_method",
-            "discounts",
-            "latest_invoice.confirmation_secret",
-            "latest_invoice.payments",
-            "latest_invoice.total_discount_amounts.discount",
-            "pending_setup_intent",
-            "schedule"
-          ]
-        }
+      def self.expand_options(params = {})
+        params.merge(expand: Array(params[:expand]) | EXPAND)
       end
 
       def stripe_object
@@ -140,7 +135,7 @@ module Pay
       end
 
       def api_record(id: processor_id, **options)
-        @api_record ||= stripe_client.v1.subscriptions.retrieve(id, options.merge(expand_options), stripe_options)
+        @api_record ||= stripe_client.v1.subscriptions.retrieve(id, expand_options(options), stripe_options)
       rescue ::Stripe::StripeError => e
         raise Pay::Stripe::Error, e
       end
@@ -183,7 +178,7 @@ module Pay
       def cancel_now!(**options)
         return if canceled? && ends_at.past?
 
-        @api_record = stripe_client.v1.subscriptions.cancel(processor_id, options.merge(expand_options), stripe_options)
+        @api_record = stripe_client.v1.subscriptions.cancel(processor_id, expand_options(options), stripe_options)
         update(
           trial_ends_at: (@api_record.trial_end ? Time.at(@api_record.trial_end) : nil),
           ends_at: Time.at(@api_record.ended_at),
@@ -253,8 +248,8 @@ module Pay
       # Unpauses a subscription
       #
       # https://docs.stripe.com/billing/subscriptions/pause-payment#unpausing
-      def unpause
-        @api_record = stripe_client.v1.subscriptions.update(processor_id, {pause_collection: ""}.merge(expand_options), stripe_options)
+      def unpause(**options)
+        @api_record = stripe_client.v1.subscriptions.update(processor_id, expand_options({pause_collection: ""}.merge(options)), stripe_options)
         update(
           pause_behavior: nil,
           pause_resumes_at: nil,
@@ -282,17 +277,14 @@ module Pay
         end
 
         if status_paused?
-          @api_record = stripe_client.v1.subscriptions.resume(processor_id, options.merge(expand_options(options[:expand])), stripe_options)
+          @api_record = stripe_client.v1.subscriptions.resume(processor_id, expand_options(options), stripe_options)
         elsif paused?
-          params = {pause_collection: ""}
-          params[:cancel_at_period_end] = false if canceled?
-          @api_record = stripe_client.v1.subscriptions.update(processor_id, params.merge(options).merge(expand_options(options[:expand])), stripe_options)
-          update(pause_behavior: nil, pause_resumes_at: nil, pause_starts_at: nil)
+          unpause(**options, **(canceled? ? {cancel_at_period_end: false} : {}))
         else
-          @api_record = stripe_client.v1.subscriptions.update(processor_id, {
+          @api_record = stripe_client.v1.subscriptions.update(processor_id, expand_options({
             trial_end: (on_trial? ? trial_ends_at.to_i : "now"),
             cancel_at_period_end: false
-          }.merge(options).merge(expand_options(options[:expand])), stripe_options)
+          }.merge(options)), stripe_options)
         end
         update(ends_at: nil, status: @api_record.status)
 
@@ -322,12 +314,12 @@ module Pay
 
         @api_record = stripe_client.v1.subscriptions.update(
           processor_id,
-          {
+          expand_options({
             cancel_at_period_end: false,
             items: [{id: subscription_items.first.id, plan: plan, quantity: quantity}],
             proration_behavior: proration_behavior,
             trial_end: (on_trial? ? trial_ends_at.to_i : "now")
-          }.merge(options).merge(expand_options(options[:expand])), stripe_options
+          }.merge(options)), stripe_options
         )
 
         sync!(object: @api_record)
@@ -422,8 +414,8 @@ module Pay
         {stripe_account: stripe_account}.compact
       end
 
-      def expand_options(expand = nil)
-        self.class.expand_options(expand)
+      def expand_options(params = {})
+        self.class.expand_options(params)
       end
 
       def interval_changes?(plan)
