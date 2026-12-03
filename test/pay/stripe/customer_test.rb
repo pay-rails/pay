@@ -326,4 +326,24 @@ class Pay::Stripe::CustomerTest < ActiveSupport::TestCase
     ::Stripe::Checkout::SessionService.any_instance.stubs(:create).raises(::Stripe::InvalidRequestError.new("Invalid price", "line_items"))
     assert_raises(Pay::Stripe::Error) { @pay_customer.checkout(mode: "payment", line_items: "price_missing") }
   end
+
+  test "stripe api_record does not lock or reload when processor_id is already set" do
+    @pay_customer.update!(processor_id: "cus_1234")
+    @pay_customer.data = {"unsaved" => true}
+    @pay_customer.expects(:with_lock).never
+    ::Stripe::CustomerService.any_instance.expects(:retrieve).with("cus_1234", {expand: ["tax", "invoice_credit_balance"]}, {}).returns(::Stripe::Customer.construct_from(id: "cus_1234"))
+
+    assert_equal "cus_1234", @pay_customer.api_record.id
+    assert_equal({"unsaved" => true}, @pay_customer.data)
+  end
+
+  test "stripe api_record retrieves without creating if processor_id is set before acquiring the lock" do
+    @pay_customer.update!(processor_id: nil)
+    Pay::Customer.where(id: @pay_customer.id).update_all(processor_id: "cus_race")
+
+    ::Stripe::CustomerService.any_instance.expects(:create).never
+    ::Stripe::CustomerService.any_instance.expects(:retrieve).with("cus_race", {expand: ["tax", "invoice_credit_balance"]}, {}).returns(::Stripe::Customer.construct_from(id: "cus_race"))
+
+    assert_equal "cus_race", @pay_customer.api_record.id
+  end
 end
