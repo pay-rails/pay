@@ -2,6 +2,10 @@
 
 ### Unreleased
 
+* `Pay::Stripe::Customer#api_record` no longer acquires a database row lock or reloads the record when `processor_id` is already set, avoiding holding DB locks across Stripe HTTP calls on reads
+* `Pay::Stripe.sync_checkout_session` now retries `InvalidRequestError` raised inside `Subscription.sync` and `Charge.sync` (which wrap Stripe errors in `Pay::Stripe::Error`) and fixes the off-by-one retry count
+* `Pay::Stripe.sync_checkout_session` wraps other `Stripe::StripeError` exceptions in `Pay::Stripe::Error`
+* `Pay::Stripe.sync_checkout_session` now supports `setup` mode sessions and accepts `customer:` for `Pay::Stripe.client_options`
 * Deprecate `Pay::Subscription#swap_and_invoice` in favor of `swap` (which already invoices prorations on Stripe via `proration_behavior: "always_invoice"`) and stop creating a redundant empty manual invoice
 * `Pay::Stripe::Customer#sync_subscriptions` now returns `[]` when `processor_id` is blank (instead of listing all subscriptions on the Stripe account) and paginates through all pages with `auto_paging_each`
 * Stripe `checkout.session.completed` webhooks no longer overwrite an existing Stripe customer's `processor_id` when a `client_reference_id` points to an owner that already has a different Stripe customer

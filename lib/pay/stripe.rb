@@ -233,23 +233,33 @@ module Pay
     end
 
     # Subscriptions aren't always immediately associated, so we want to retry by default
-    def self.sync_checkout_session(session_id, stripe_account: nil, try: 0, retries: 5)
-      checkout_session = Pay::Stripe.client.v1.checkout.sessions.retrieve(session_id, {expand: ["payment_intent.latest_charge"]}, {stripe_account: stripe_account}.compact)
+    def self.sync_checkout_session(session_id, stripe_account: nil, customer: nil, try: 0, retries: 5)
+      checkout_session ||= Pay::Stripe.client(customer: customer).v1.checkout.sessions.retrieve(session_id, {expand: ["payment_intent.latest_charge"]}, {stripe_account: stripe_account}.compact)
+      pay_customer ||= customer || find_pay_customer(checkout_session.customer)
+
       case checkout_session.mode
       when "payment"
         if (id = checkout_session.payment_intent.try(:latest_charge)&.id)
-          Pay::Stripe::Charge.sync(id, stripe_account: stripe_account, retries: 5)
+          Pay::Stripe::Charge.sync(id, stripe_account: stripe_account, customer: pay_customer, retries: 5)
         end
       when "subscription"
-        Pay::Stripe::Subscription.sync(checkout_session.subscription, stripe_account: stripe_account)
+        if (id = checkout_session.subscription)
+          Pay::Stripe::Subscription.sync(id, stripe_account: stripe_account, customer: pay_customer)
+        end
+      when "setup"
+        if (id = checkout_session.setup_intent)
+          Pay::Stripe::PaymentMethod.sync_setup_intent(id, stripe_account: stripe_account, customer: pay_customer)
+        end
       end
-    rescue ::Stripe::InvalidRequestError => e
-      if try > retries
-        raise Pay::Stripe::Error, e
-      else
-        try += 1
+    rescue ::Stripe::StripeError, Pay::Stripe::Error => e
+      try += 1
+      if [e, e.cause].any?(::Stripe::InvalidRequestError) && try <= retries
         sleep 0.15 * try
         retry
+      elsif e.is_a?(Pay::Stripe::Error)
+        raise
+      else
+        raise Pay::Stripe::Error, e
       end
     end
   end
