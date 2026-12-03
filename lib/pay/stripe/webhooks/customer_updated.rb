@@ -36,7 +36,7 @@ module Pay
         private
 
         def default_payment_method_changed?(event)
-          event.data.try(:previous_attributes)&.to_hash&.dig(:invoice_settings)&.key?(:default_payment_method)
+          event.data.previous_attributes.to_hash[:invoice_settings]&.key?(:default_payment_method)
         end
 
         # Retry past due invoices as soon as a new default payment method is set,
