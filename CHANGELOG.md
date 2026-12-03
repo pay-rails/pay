@@ -2,6 +2,8 @@
 
 ### Unreleased
 
+### 13.7.0
+
 * Fix `Pay::Env` and `Pay::Stripe.webhook_receive_test_events` so boolean `false` in Rails credentials is preserved instead of evaluating to `true`
 * `Pay::Stripe::Charge#stripe_object` now constructs objects via `Pay::Stripe.construct_from`, preserving `client_options` API keys and Connect `stripe_account` when paging sub-resources
 * `Pay::Stripe::Subscription#swap` and `Pay::Stripe::Customer#subscribe` now merge caller-supplied `:expand` options with Pay's required expands instead of overwriting them, and `swap` syncs the local subscription before raising `Pay::ActionRequired`
