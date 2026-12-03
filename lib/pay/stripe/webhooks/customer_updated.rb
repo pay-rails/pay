@@ -26,10 +26,27 @@ module Pay
           # Sync default card
           if (payment_method_id = stripe_customer.invoice_settings.default_payment_method)
             Pay::Stripe::PaymentMethod.sync(payment_method_id, stripe_account: event.try(:account), customer: pay_customer)
-
+            retry_open_invoices(pay_customer) if default_payment_method_changed?(event)
           else
             # No default payment method set
             pay_customer.payment_methods.update_all(default: false)
+          end
+        end
+
+        private
+
+        def default_payment_method_changed?(event)
+          event.data.try(:previous_attributes)&.to_hash&.dig(:invoice_settings)&.key?(:default_payment_method)
+        end
+
+        # Retry past due invoices as soon as a new default payment method is set,
+        # instead of waiting for Stripe's next scheduled retry.
+        # Subscriptions with their own payment method don't use the customer's default, so they're skipped.
+        def retry_open_invoices(pay_customer)
+          pay_customer.subscriptions.where(status: :past_due, payment_method_id: nil).each do |subscription|
+            subscription.pay_open_invoices
+          rescue Pay::Error => e
+            Rails.logger.info "Retrying open invoices for #{subscription.processor_id} failed: #{e.message}"
           end
         end
       end
