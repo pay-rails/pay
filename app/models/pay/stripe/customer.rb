@@ -157,8 +157,11 @@ module Pay
       # Syncs a customer's subscriptions from Stripe to the database.
       # Note that by default canceled subscriptions are NOT returned by Stripe. In order to include them, use `sync_subscriptions(status: "all")`.
       def sync_subscriptions(**options)
-        subscriptions = stripe_client.v1.subscriptions.list(options.with_defaults(customer: processor_id), stripe_options)
-        subscriptions.map do |subscription|
+        options[:customer] ||= processor_id
+        return [] if options[:customer].blank?
+
+        subscriptions = stripe_client.v1.subscriptions.list(options.with_defaults(limit: 100), stripe_options)
+        subscriptions.auto_paging_each.map do |subscription|
           Pay::Stripe::Subscription.sync(subscription.id, stripe_account: stripe_account, customer: self)
         end
       rescue ::Stripe::StripeError => e

@@ -2,6 +2,13 @@
 
 ### Unreleased
 
+* Deprecate `Pay::Subscription#swap_and_invoice` in favor of `swap` (which already invoices prorations on Stripe via `proration_behavior: "always_invoice"`) and stop creating a redundant empty manual invoice
+* `Pay::Stripe::Customer#sync_subscriptions` now returns `[]` when `processor_id` is blank (instead of listing all subscriptions on the Stripe account) and paginates through all pages with `auto_paging_each`
+* Stripe `checkout.session.completed` webhooks no longer overwrite an existing Stripe customer's `processor_id` when a `client_reference_id` points to an owner that already has a different Stripe customer
+* Fix duplicate `pay.line_items.total` locale key so Stripe PDF receipts label the pre-tax total with `pay.line_items.total_excluding_tax`. If you maintain custom locale files, add `pay.line_items.total_excluding_tax`
+* `Pay::Stripe::Subscription#pay_open_invoices` (used by `retry_past_due_subscriptions!` and `customer.updated` webhooks) now pays open invoices via `invoices.pay(off_session: true)` instead of confirming PaymentIntents directly, so Stripe handles payment method selection and emits `invoice.payment_action_required` when 3DS is needed
+* `Pay::Stripe::Charge#refund!` now reads `amount_refunded` from the expanded charge returned by Stripe instead of incrementing the in-memory value (avoiding double-counting when racing `charge.refunded` webhooks) and preserves caller-supplied `lines:` on credit notes
+
 ### 13.6.0
 
 * Stripe `customer.updated` webhooks retry the open invoices of past due subscriptions when the customer sets a new default payment method, instead of waiting for Stripe's next scheduled retry. Subscriptions with their own payment method are skipped. Apps that call `retry_past_due_subscriptions!` after updating a payment method can drop that call
