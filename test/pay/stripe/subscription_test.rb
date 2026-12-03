@@ -63,11 +63,14 @@ class Pay::Stripe::SubscriptionTest < ActiveSupport::TestCase
     assert_equal "small-annual", subscription.processor_plan
   end
 
-  test "stripe can swap and invoice a subscription" do
-    subscription = subscribe(plan: "small-monthly")
-    subscription.swap_and_invoice("small-annual")
-    assert_equal "default", subscription.name
-    assert_equal "small-annual", subscription.processor_plan
+  test "stripe swap_and_invoice is deprecated in favor of swap" do
+    pay_subscription = pay_subscriptions(:stripe)
+    pay_subscription.expects(:swap).with("small-annual").returns(pay_subscription)
+    pay_subscription.customer.expects(:invoice!).never
+
+    assert_deprecated(/Pay::Subscription#swap_and_invoice/, Pay.deprecator) do
+      assert_equal pay_subscription, pay_subscription.swap_and_invoice("small-annual")
+    end
   end
 
   test "stripe can pause and resume a subscription" do

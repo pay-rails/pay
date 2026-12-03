@@ -48,4 +48,39 @@ class Pay::Stripe::Webhooks::CheckoutSessionCompletedTest < ActiveSupport::TestC
     assert_equal event.data.object.customer, pay_customer.processor_id
     assert_equal "acct_123", pay_customer.stripe_account
   end
+
+  test "does not overwrite an existing processor_id with a different customer" do
+    pay_customer = pay_customers(:stripe)
+    client_reference_id = Pay::Stripe.to_client_reference_id(pay_customer.owner)
+    event = stripe_event("checkout.session.completed", overrides: {"object" => {"client_reference_id" => client_reference_id, "customer" => "cus_other", "subscription" => nil}})
+
+    Rails.logger.expects(:error).with(includes("cus_1234", "cus_other"))
+    assert_no_difference "Pay::Customer.count" do
+      Pay::Stripe::Webhooks::CheckoutSessionCompleted.new.call(event)
+    end
+    assert_equal "cus_1234", pay_customer.reload.processor_id
+  end
+
+  test "sets processor_id on an existing customer whose processor_id is blank" do
+    pay_customer = pay_customers(:stripe)
+    pay_customer.update!(processor_id: nil)
+    client_reference_id = Pay::Stripe.to_client_reference_id(pay_customer.owner)
+    event = stripe_event("checkout.session.completed", overrides: {"object" => {"client_reference_id" => client_reference_id, "customer" => "cus_new", "subscription" => nil}})
+
+    assert_no_difference "Pay::Customer.count" do
+      Pay::Stripe::Webhooks::CheckoutSessionCompleted.new.call(event)
+    end
+    assert_equal "cus_new", pay_customer.reload.processor_id
+  end
+
+  test "returns existing customer when processor_id already matches" do
+    pay_customer = pay_customers(:stripe)
+    client_reference_id = Pay::Stripe.to_client_reference_id(pay_customer.owner)
+    event = stripe_event("checkout.session.completed", overrides: {"object" => {"client_reference_id" => client_reference_id, "customer" => pay_customer.processor_id}})
+
+    Pay::Stripe::Subscription.expects(:sync).with(event.data.object.subscription, stripe_account: nil, customer: pay_customer)
+    assert_no_difference "Pay::Customer.count" do
+      Pay::Stripe::Webhooks::CheckoutSessionCompleted.new.call(event)
+    end
+  end
 end
