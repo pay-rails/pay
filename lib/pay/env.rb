@@ -37,8 +37,10 @@ module Pay
     def find_value_by_name(name)
       return @frozen_credentials.fetch(name) if @frozen_credentials
 
+      value = ENV["#{credential_scope.upcase}_#{name.upcase}"]
+      return value unless value.nil?
+
       [
-        ENV["#{credential_scope.upcase}_#{name.upcase}"],
         credentials&.dig(env, credential_scope, name),
         credentials&.dig(credential_scope, name)
       ].compact.first
