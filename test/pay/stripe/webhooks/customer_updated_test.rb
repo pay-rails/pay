@@ -37,6 +37,14 @@ class Pay::Stripe::Webhooks::CustomerUpdatedTest < ActiveSupport::TestCase
     Pay::Stripe::Webhooks::CustomerUpdated.new.call(stripe_event("customer.updated"))
   end
 
+  test "skips past due subscriptions with their own payment method when the default payment method changes" do
+    @pay_customer.subscriptions.update_all(status: :past_due, payment_method_id: "pm_custom")
+    expect_stripe_customer_lookup(default_payment_method: "pm_2000")
+    Pay::Stripe::PaymentMethod.expects(:sync)
+    Pay::Stripe::Subscription.any_instance.expects(:pay_open_invoices).never
+    Pay::Stripe::Webhooks::CustomerUpdated.new.call(stripe_event("customer.updated"))
+  end
+
   test "does not retry past due subscriptions when the default payment method is removed" do
     @pay_customer.subscriptions.update_all(status: :past_due, payment_method_id: nil)
     expect_stripe_customer_lookup
