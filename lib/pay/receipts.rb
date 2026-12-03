@@ -62,7 +62,7 @@ module Pay
 
       # Total excluding tax
       if stripe_invoice
-        items << [nil, nil, I18n.t("pay.line_items.total"), Pay::Currency.format(stripe_invoice.total_excluding_tax, currency: currency)]
+        items << [nil, nil, I18n.t("pay.line_items.total_excluding_tax"), Pay::Currency.format(stripe_invoice.total_excluding_tax, currency: currency)]
       end
 
       # Tax rates

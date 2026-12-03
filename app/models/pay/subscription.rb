@@ -115,8 +115,8 @@ module Pay
     end
 
     def swap_and_invoice(plan)
+      Pay.deprecator.warn "Pay::Subscription#swap_and_invoice is deprecated, use swap instead"
       swap(plan)
-      customer.invoice!(subscription: processor_id)
     end
 
     private

@@ -289,14 +289,21 @@ class Pay::Stripe::CustomerTest < ActiveSupport::TestCase
 
   test "stripe sync_subscriptions" do
     @pay_customer.processor_id = "test_id"
-    ::Stripe::SubscriptionService.any_instance.expects(:list).with({customer: @pay_customer.processor_id}, {}).returns([])
-    @pay_customer.sync_subscriptions
+    subscriptions = ::Stripe::ListObject.construct_from(object: "list", has_more: false, data: [])
+    ::Stripe::SubscriptionService.any_instance.expects(:list).with({customer: @pay_customer.processor_id, limit: 100}, {}).returns(subscriptions)
+    assert_equal [], @pay_customer.sync_subscriptions
+  end
+
+  test "stripe sync_subscriptions skips the API when processor_id is blank" do
+    @pay_customer.processor_id = nil
+    ::Stripe::SubscriptionService.any_instance.expects(:list).never
+    assert_equal [], @pay_customer.sync_subscriptions
   end
 
   test "stripe sync_subscriptions passes the stripe_account through" do
     @pay_customer.update!(processor_id: "cus_1234", stripe_account: "acct_123")
     subscriptions = ::Stripe::ListObject.construct_from(object: "list", has_more: false, data: [{id: "sub_1", object: "subscription"}])
-    ::Stripe::SubscriptionService.any_instance.expects(:list).with({customer: "cus_1234"}, {stripe_account: "acct_123"}).returns(subscriptions)
+    ::Stripe::SubscriptionService.any_instance.expects(:list).with({customer: "cus_1234", limit: 100}, {stripe_account: "acct_123"}).returns(subscriptions)
     Pay::Stripe::Subscription.expects(:sync).with("sub_1", stripe_account: "acct_123", customer: @pay_customer)
     @pay_customer.sync_subscriptions
   end
@@ -316,7 +323,7 @@ class Pay::Stripe::CustomerTest < ActiveSupport::TestCase
   test "stripe retry_past_due_subscriptions! pays open invoices of past_due subscriptions" do
     @pay_customer.update!(processor_id: "cus_1234")
     pay_subscriptions(:stripe).update!(status: :past_due)
-    ::Stripe::InvoiceService.any_instance.expects(:list).with({subscription: "sub_1", status: :open, expand: ["data.payments"]}, {}).returns(::Stripe::ListObject.construct_from(object: "list", has_more: false, data: []))
+    ::Stripe::InvoiceService.any_instance.expects(:list).with({subscription: "sub_1", status: :open}, {}).returns(::Stripe::ListObject.construct_from(object: "list", has_more: false, data: []))
 
     @pay_customer.retry_past_due_subscriptions!
   end
@@ -325,5 +332,24 @@ class Pay::Stripe::CustomerTest < ActiveSupport::TestCase
     @pay_customer.update!(processor_id: "cus_1234")
     ::Stripe::Checkout::SessionService.any_instance.stubs(:create).raises(::Stripe::InvalidRequestError.new("Invalid price", "line_items"))
     assert_raises(Pay::Stripe::Error) { @pay_customer.checkout(mode: "payment", line_items: "price_missing") }
+  end
+
+  test "stripe api_record does not reload when processor_id is already set" do
+    @pay_customer.update!(processor_id: "cus_1234")
+    @pay_customer.data = {"unsaved" => true}
+    ::Stripe::CustomerService.any_instance.expects(:retrieve).with("cus_1234", {expand: ["tax", "invoice_credit_balance"]}, {}).returns(::Stripe::Customer.construct_from(id: "cus_1234"))
+
+    assert_equal "cus_1234", @pay_customer.api_record.id
+    assert_equal({"unsaved" => true}, @pay_customer.data)
+  end
+
+  test "stripe api_record retrieves without creating if processor_id is set before acquiring the lock" do
+    @pay_customer.update!(processor_id: nil)
+    Pay::Customer.where(id: @pay_customer.id).update_all(processor_id: "cus_race")
+
+    ::Stripe::CustomerService.any_instance.expects(:create).never
+    ::Stripe::CustomerService.any_instance.expects(:retrieve).with("cus_race", {expand: ["tax", "invoice_credit_balance"]}, {}).returns(::Stripe::Customer.construct_from(id: "cus_race"))
+
+    assert_equal "cus_race", @pay_customer.api_record.id
   end
 end

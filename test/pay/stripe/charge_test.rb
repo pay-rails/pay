@@ -109,8 +109,10 @@ class Pay::Stripe::ChargeTest < ActiveSupport::TestCase
     charge = Pay::Stripe::Charge.sync_payment_intent(invoice_payments.first.payment.payment_intent)
     assert_equal "sirmAxRi", charge.stripe_invoice.total_discount_amounts.first.discount.source.coupon.id
     assert_equal 50.0, charge.stripe_invoice.total_discount_amounts.first.discount.source.coupon.percent_off
-    # Ensure PDF renders with discounts
-    assert_nothing_raised { charge.pdf_line_items }
+    # Ensure PDF renders with discounts and labels Total excluding tax separately from Total
+    line_items = charge.pdf_line_items
+    assert_includes line_items.map { |row| row[2] }, "Total excluding tax"
+    assert_includes line_items.map { |row| row[2] }, "Total"
   end
 
   test "sync uses the customer's stripe_account for invoice lookups when none is given" do
@@ -187,5 +189,33 @@ class Pay::Stripe::ChargeTest < ActiveSupport::TestCase
 
     line_items = charge.pdf_line_items
     assert_equal ["Custom item", 1, nil, "$10.00"], line_items[1]
+  end
+
+  test "stripe refund! uses amount_refunded from the expanded charge to avoid double-counting" do
+    charge = pay_charges(:stripe)
+    charge.update!(amount: 30_00, amount_refunded: 10_00)
+    refund = ::Stripe::Refund.construct_from(id: "re_1", object: "refund", amount: 10_00, charge: {id: charge.processor_id, object: "charge", amount_refunded: 10_00})
+    ::Stripe::RefundService.any_instance.expects(:create).with({charge: charge.processor_id, amount: 10_00, expand: ["charge"]}, {}).returns(refund)
+
+    charge.refund!(10_00)
+    assert_equal 10_00, charge.reload.amount_refunded
+  end
+
+  test "stripe refund! preserves caller lines on credit notes" do
+    charge = pay_charges(:stripe)
+    charge.update!(amount: 30_00, amount_refunded: 0, data: {"stripe_invoice" => {"id" => "in_1234"}})
+    custom_lines = [{type: :invoice_line_item, invoice_line_item: "il_1", quantity: 1}]
+    credit_note = ::Stripe::CreditNote.construct_from(
+      id: "cn_1",
+      object: "credit_note",
+      refunds: [{refund: {id: "re_1", object: "refund", charge: {id: charge.processor_id, object: "charge", amount_refunded: 5_00}}}]
+    )
+    ::Stripe::CreditNoteService.any_instance.expects(:create).with(
+      {invoice: "in_1234", lines: custom_lines, refund_amount: 5_00, expand: ["refunds.refund.charge"]},
+      {}
+    ).returns(credit_note)
+
+    charge.refund!(5_00, lines: custom_lines)
+    assert_equal 5_00, charge.reload.amount_refunded
   end
 end

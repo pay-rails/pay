@@ -90,11 +90,20 @@ module Pay
         if data["stripe_invoice"].present?
           description = options.delete(:description) || I18n.t("pay.refund")
           lines = [{type: :custom_line_item, description: description, quantity: 1, unit_amount: amount_to_refund}]
-          credit_note!(**options.merge(refund_amount: amount_to_refund, lines: lines))
+          credit_note = credit_note!(
+            **options.with_defaults(lines: lines),
+            refund_amount: amount_to_refund,
+            expand: ["refunds.refund.charge"]
+          )
+          refunded = credit_note.refunds.first.refund.charge.amount_refunded
         else
-          stripe_client.v1.refunds.create(options.merge(charge: processor_id, amount: amount_to_refund), stripe_options)
+          refund = stripe_client.v1.refunds.create(
+            options.merge(charge: processor_id, amount: amount_to_refund, expand: ["charge"]),
+            stripe_options
+          )
+          refunded = refund.charge.amount_refunded
         end
-        update!(amount_refunded: amount_refunded + amount_to_refund)
+        update!(amount_refunded: refunded)
       rescue ::Stripe::StripeError => e
         raise Pay::Stripe::Error, e
       end

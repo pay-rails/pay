@@ -105,7 +105,7 @@ class Pay::Stripe::ProcessorTest < ActiveSupport::TestCase
     session = ::Stripe::Checkout::Session.construct_from(id: "cs_1", object: "checkout.session", mode: "subscription", subscription: "sub_1")
     error = ::Stripe::InvalidRequestError.new("No such subscription", "subscription")
     ::Stripe::Checkout::SessionService.any_instance.stubs(:retrieve).raises(error).then.raises(error).then.returns(session)
-    Pay::Stripe::Subscription.expects(:sync).with("sub_1", stripe_account: nil).returns(:synced)
+    Pay::Stripe::Subscription.expects(:sync).with("sub_1", stripe_account: nil, customer: nil).returns(:synced)
 
     delays = sequence("delays")
     Pay::Stripe.expects(:sleep).with(0.15).in_sequence(delays)
@@ -114,13 +114,67 @@ class Pay::Stripe::ProcessorTest < ActiveSupport::TestCase
     assert_equal :synced, Pay::Stripe.sync_checkout_session("cs_1")
   end
 
+  test "sync_checkout_session retries when Subscription.sync wraps an InvalidRequestError" do
+    session = ::Stripe::Checkout::Session.construct_from(id: "cs_1", object: "checkout.session", mode: "subscription", subscription: "sub_1", customer: "cus_1234")
+    ::Stripe::Checkout::SessionService.any_instance.expects(:retrieve).once.returns(session)
+    ::Stripe::SubscriptionService.any_instance.stubs(:retrieve)
+      .raises(::Stripe::InvalidRequestError.new("No such subscription", "subscription"))
+      .then.returns(fake_stripe_subscription(id: "sub_1"))
+
+    Pay::Stripe.expects(:sleep).with(0.15).once
+
+    pay_subscription = Pay::Stripe.sync_checkout_session("cs_1")
+    assert_equal "sub_1", pay_subscription.processor_id
+  end
+
   test "sync_checkout_session raises after exhausting retries" do
     error = ::Stripe::InvalidRequestError.new("No such checkout session", "id")
-    ::Stripe::Checkout::SessionService.any_instance.stubs(:retrieve).raises(error)
-    Pay::Stripe.stubs(:sleep)
+    ::Stripe::Checkout::SessionService.any_instance.expects(:retrieve).times(3).raises(error)
+    Pay::Stripe.expects(:sleep).twice
 
     error = assert_raises(Pay::Stripe::Error) { Pay::Stripe.sync_checkout_session("cs_1", retries: 2) }
     assert_kind_of ::Stripe::InvalidRequestError, error.cause
+  end
+
+  test "sync_checkout_session wraps other Stripe errors without retrying" do
+    ::Stripe::Checkout::SessionService.any_instance.expects(:retrieve).once.raises(::Stripe::APIConnectionError.new("Network error"))
+    Pay::Stripe.expects(:sleep).never
+
+    error = assert_raises(Pay::Stripe::Error) { Pay::Stripe.sync_checkout_session("cs_1", retries: 2) }
+    assert_kind_of ::Stripe::APIConnectionError, error.cause
+  end
+
+  test "sync_checkout_session syncs setup mode sessions" do
+    session = ::Stripe::Checkout::Session.construct_from(id: "cs_1", object: "checkout.session", mode: "setup", setup_intent: "seti_1", customer: "cus_1234")
+    ::Stripe::Checkout::SessionService.any_instance.expects(:retrieve).returns(session)
+    Pay::Stripe::PaymentMethod.expects(:sync_setup_intent).with("seti_1", stripe_account: "acct_1", customer: pay_customers(:stripe)).returns(:synced)
+
+    assert_equal :synced, Pay::Stripe.sync_checkout_session("cs_1", stripe_account: "acct_1")
+  end
+
+  test "sync_checkout_session returns nil when a subscription session has no subscription" do
+    session = ::Stripe::Checkout::Session.construct_from(id: "cs_1", object: "checkout.session", mode: "subscription", subscription: nil)
+    ::Stripe::Checkout::SessionService.any_instance.expects(:retrieve).returns(session)
+    Pay::Stripe::Subscription.expects(:sync).never
+
+    assert_nil Pay::Stripe.sync_checkout_session("cs_1")
+  end
+
+  test "sync_checkout_session passes customer to client_options" do
+    pay_customer = pay_customers(:stripe)
+    session = ::Stripe::Checkout::Session.construct_from(id: "cs_1", object: "checkout.session", mode: "subscription", subscription: "sub_1", customer: pay_customer.processor_id)
+    received = nil
+    Pay::Stripe.client_options = ->(customer: nil, **) {
+      received = customer
+      nil
+    }
+    ::Stripe::Checkout::SessionService.any_instance.expects(:retrieve).returns(session)
+    Pay::Stripe::Subscription.expects(:sync).with("sub_1", stripe_account: nil, customer: pay_customer).returns(:synced)
+
+    assert_equal :synced, Pay::Stripe.sync_checkout_session("cs_1", customer: pay_customer)
+    assert_equal pay_customer, received
+  ensure
+    Pay::Stripe.client_options = nil
   end
 
   test "Subscription.sync_from_checkout_session is deprecated in favor of sync_checkout_session" do
