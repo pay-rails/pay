@@ -373,7 +373,7 @@ module Pay
       def pay_open_invoices
         stripe_client.v1.invoices.list({subscription: processor_id, status: :open}, stripe_options).auto_paging_each do |invoice|
           stripe_client.v1.invoices.pay(invoice.id, {off_session: true}, stripe_options)
-        rescue ::Stripe::StripeError => e
+        rescue ::Stripe::CardError => e
           Rails.logger.info "Retrying open invoice #{invoice.id} for #{processor_id} failed: #{e.message}"
         end
       rescue ::Stripe::StripeError => e

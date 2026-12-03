@@ -452,6 +452,15 @@ class Pay::Stripe::SubscriptionTest < ActiveSupport::TestCase
     pay_subscription.pay_open_invoices
   end
 
+  test "stripe pay_open_invoices raises Pay::Stripe::Error on non-card Stripe errors" do
+    pay_subscription = pay_subscriptions(:stripe)
+    open_invoices = ::Stripe::ListObject.construct_from(object: "list", has_more: false, data: [{id: "in_1000", object: "invoice"}])
+    ::Stripe::InvoiceService.any_instance.expects(:list).with({subscription: "sub_1", status: :open}, {}).returns(open_invoices)
+    ::Stripe::InvoiceService.any_instance.expects(:pay).with("in_1000", {off_session: true}, {}).raises(::Stripe::APIConnectionError.new("Network error"))
+
+    assert_raises(Pay::Stripe::Error) { pay_subscription.pay_open_invoices }
+  end
+
   test "stripe latest_payment returns the payment intent of the latest invoice" do
     pay_subscription = pay_subscriptions(:stripe)
     pay_subscription.api_record = fake_stripe_subscription(latest_invoice: fake_stripe_open_invoice(payment_intent: "pi_1000"))
