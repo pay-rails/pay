@@ -2,6 +2,8 @@
 
 ### Unreleased
 
+* Stripe `customer.updated` webhooks retry the open invoices of past due and unpaid subscriptions when the customer's default payment method changes, instead of waiting for Stripe's next scheduled retry
+
 ### 13.5.0
 
 * `Pay::Webhooks::ProcessJob` and `Pay::CustomerSyncJob` run `:pay_webhooks_process_job` and `:pay_customer_sync_job` load hooks, so an initializer can set their queue or retries with `ActiveSupport.on_load` without loading Active Job while the app boots

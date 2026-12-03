@@ -29,6 +29,22 @@ class Pay::Stripe::Webhooks::CustomerUpdatedTest < ActiveSupport::TestCase
     assert_equal 12345, @pay_customer.invoice_credit_balance["usd"]
   end
 
+  test "retries past due subscriptions when the default payment method changes" do
+    @pay_customer.subscriptions.update_all(status: :past_due)
+    expect_stripe_customer_lookup
+    Pay::Stripe::Subscription.any_instance.expects(:pay_open_invoices).once
+    Pay::Stripe::Webhooks::CustomerUpdated.new.call(stripe_event("customer.updated"))
+  end
+
+  test "does not retry past due subscriptions when other attributes change" do
+    @pay_customer.subscriptions.update_all(status: :past_due)
+    expect_stripe_customer_lookup
+    Pay::Stripe::Subscription.any_instance.expects(:pay_open_invoices).never
+    event = stripe_event("customer.updated")
+    event.data.previous_attributes = {email: "old@example.org"}
+    Pay::Stripe::Webhooks::CustomerUpdated.new.call(event)
+  end
+
   private
 
   def expect_stripe_customer_lookup
