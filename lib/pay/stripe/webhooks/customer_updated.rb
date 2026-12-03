@@ -43,15 +43,9 @@ module Pay
         # instead of waiting for Stripe's next scheduled retry.
         # Subscriptions with their own payment method don't use the customer's default, so they're skipped.
         def retry_open_invoices(pay_customer)
-          client = Pay::Stripe.client(customer: pay_customer)
           pay_customer.subscriptions.where(status: :past_due, payment_method_id: nil).each do |subscription|
-            stripe_options = {stripe_account: subscription.stripe_account || pay_customer.stripe_account}.compact
-            client.v1.invoices.list({subscription: subscription.processor_id, status: :open}, stripe_options).auto_paging_each do |invoice|
-              client.v1.invoices.pay(invoice.id, {off_session: true}, stripe_options)
-            rescue ::Stripe::StripeError => e
-              Rails.logger.info "Retrying open invoice #{invoice.id} for #{subscription.processor_id} failed: #{e.message}"
-            end
-          rescue ::Stripe::StripeError => e
+            subscription.pay_open_invoices
+          rescue Pay::Error => e
             Rails.logger.info "Retrying open invoices for #{subscription.processor_id} failed: #{e.message}"
           end
         end

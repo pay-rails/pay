@@ -33,9 +33,7 @@ class Pay::Stripe::Webhooks::CustomerUpdatedTest < ActiveSupport::TestCase
     @pay_customer.subscriptions.update_all(status: :past_due, payment_method_id: nil)
     expect_stripe_customer_lookup(default_payment_method: "pm_2000")
     Pay::Stripe::PaymentMethod.expects(:sync)
-    open_invoices = ::Stripe::ListObject.construct_from(object: "list", has_more: false, data: [{id: "in_1000", object: "invoice"}])
-    ::Stripe::InvoiceService.any_instance.expects(:list).with({subscription: "sub_1", status: :open}, {}).returns(open_invoices)
-    ::Stripe::InvoiceService.any_instance.expects(:pay).with("in_1000", {off_session: true}, {})
+    Pay::Stripe::Subscription.any_instance.expects(:pay_open_invoices).once
     Pay::Stripe::Webhooks::CustomerUpdated.new.call(stripe_event("customer.updated"))
   end
 
@@ -43,29 +41,14 @@ class Pay::Stripe::Webhooks::CustomerUpdatedTest < ActiveSupport::TestCase
     @pay_customer.subscriptions.update_all(status: :past_due, payment_method_id: "pm_custom")
     expect_stripe_customer_lookup(default_payment_method: "pm_2000")
     Pay::Stripe::PaymentMethod.expects(:sync)
-    ::Stripe::InvoiceService.any_instance.expects(:list).never
-    ::Stripe::InvoiceService.any_instance.expects(:pay).never
-    Pay::Stripe::Webhooks::CustomerUpdated.new.call(stripe_event("customer.updated"))
-  end
-
-  test "continues retrying remaining open invoices when one fails" do
-    @pay_customer.subscriptions.update_all(status: :past_due, payment_method_id: nil)
-    expect_stripe_customer_lookup(default_payment_method: "pm_2000")
-    Pay::Stripe::PaymentMethod.expects(:sync)
-    open_invoices = ::Stripe::ListObject.construct_from(object: "list", has_more: false, data: [
-      {id: "in_1000", object: "invoice"},
-      {id: "in_1001", object: "invoice"}
-    ])
-    ::Stripe::InvoiceService.any_instance.expects(:list).with({subscription: "sub_1", status: :open}, {}).returns(open_invoices)
-    ::Stripe::InvoiceService.any_instance.expects(:pay).with("in_1000", {off_session: true}, {}).raises(::Stripe::CardError.new("Requires action", nil, code: "invoice_payment_intent_requires_action"))
-    ::Stripe::InvoiceService.any_instance.expects(:pay).with("in_1001", {off_session: true}, {})
+    Pay::Stripe::Subscription.any_instance.expects(:pay_open_invoices).never
     Pay::Stripe::Webhooks::CustomerUpdated.new.call(stripe_event("customer.updated"))
   end
 
   test "does not retry past due subscriptions when the default payment method is removed" do
     @pay_customer.subscriptions.update_all(status: :past_due, payment_method_id: nil)
     expect_stripe_customer_lookup
-    ::Stripe::InvoiceService.any_instance.expects(:list).never
+    Pay::Stripe::Subscription.any_instance.expects(:pay_open_invoices).never
     Pay::Stripe::Webhooks::CustomerUpdated.new.call(stripe_event("customer.updated"))
   end
 
@@ -73,7 +56,7 @@ class Pay::Stripe::Webhooks::CustomerUpdatedTest < ActiveSupport::TestCase
     @pay_customer.subscriptions.update_all(status: :past_due, payment_method_id: nil)
     expect_stripe_customer_lookup(default_payment_method: "pm_2000")
     Pay::Stripe::PaymentMethod.expects(:sync)
-    ::Stripe::InvoiceService.any_instance.expects(:list).never
+    Pay::Stripe::Subscription.any_instance.expects(:pay_open_invoices).never
     event = stripe_event("customer.updated")
     event.data.previous_attributes = {email: "old@example.org"}
     Pay::Stripe::Webhooks::CustomerUpdated.new.call(event)

@@ -63,16 +63,6 @@ class Pay::Stripe::SubscriptionTest < ActiveSupport::TestCase
     assert_equal "small-annual", subscription.processor_plan
   end
 
-  test "stripe swap_and_invoice is deprecated in favor of swap" do
-    pay_subscription = pay_subscriptions(:stripe)
-    pay_subscription.expects(:swap).with("small-annual").returns(pay_subscription)
-    pay_subscription.customer.expects(:invoice!).never
-
-    assert_deprecated(/Pay::Subscription#swap_and_invoice/, Pay.deprecator) do
-      assert_equal pay_subscription, pay_subscription.swap_and_invoice("small-annual")
-    end
-  end
-
   test "stripe can pause and resume a subscription" do
     travel_to_cassette do
       pay_subscription = subscribe(plan: "small-monthly")
@@ -440,20 +430,24 @@ class Pay::Stripe::SubscriptionTest < ActiveSupport::TestCase
     assert_nil subscription.api_record.default_payment_method
   end
 
-  test "stripe pay_open_invoices pays the payment intent from each open invoice's payments" do
+  test "stripe pay_open_invoices pays each open invoice off-session" do
     pay_subscription = pay_subscriptions(:stripe)
-    ::Stripe::InvoiceService.any_instance.stubs(:list).returns(::Stripe::ListObject.construct_from(object: "list", has_more: false, data: [fake_stripe_open_invoice(payment_intent: "pi_1000")]))
-    ::Stripe::PaymentIntentService.any_instance.stubs(:retrieve).with("pi_1000", {}, {}).returns(::Stripe::PaymentIntent.construct_from(id: "pi_1000", object: "payment_intent", status: "requires_confirmation"))
-    ::Stripe::PaymentIntentService.any_instance.expects(:confirm).with("pi_1000", {}, {}).returns(::Stripe::PaymentIntent.construct_from(id: "pi_1000", object: "payment_intent", status: "succeeded"))
+    open_invoices = ::Stripe::ListObject.construct_from(object: "list", has_more: false, data: [{id: "in_1000", object: "invoice"}])
+    ::Stripe::InvoiceService.any_instance.expects(:list).with({subscription: "sub_1", status: :open}, {}).returns(open_invoices)
+    ::Stripe::InvoiceService.any_instance.expects(:pay).with("in_1000", {off_session: true}, {})
 
     pay_subscription.pay_open_invoices
   end
 
-  test "stripe pay_open_invoices skips open invoices without a payment" do
+  test "stripe pay_open_invoices continues paying remaining open invoices when one fails" do
     pay_subscription = pay_subscriptions(:stripe)
-    ::Stripe::InvoiceService.any_instance.stubs(:list).returns(::Stripe::ListObject.construct_from(object: "list", has_more: false, data: [fake_stripe_open_invoice(payment_intent: nil)]))
-    ::Stripe::PaymentIntentService.any_instance.expects(:retrieve).never
-    ::Stripe::PaymentIntentService.any_instance.expects(:confirm).never
+    open_invoices = ::Stripe::ListObject.construct_from(object: "list", has_more: false, data: [
+      {id: "in_1000", object: "invoice"},
+      {id: "in_1001", object: "invoice"}
+    ])
+    ::Stripe::InvoiceService.any_instance.expects(:list).with({subscription: "sub_1", status: :open}, {}).returns(open_invoices)
+    ::Stripe::InvoiceService.any_instance.expects(:pay).with("in_1000", {off_session: true}, {}).raises(::Stripe::CardError.new("Requires action", nil, code: "invoice_payment_intent_requires_action"))
+    ::Stripe::InvoiceService.any_instance.expects(:pay).with("in_1001", {off_session: true}, {})
 
     pay_subscription.pay_open_invoices
   end

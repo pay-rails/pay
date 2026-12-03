@@ -369,13 +369,12 @@ module Pay
         raise Pay::Stripe::Error, e
       end
 
-      # Looks up open invoices for a subscription and attempts to pay them
-      #
-      # Invoices no longer expose a `payment_intent` directly, so the PaymentIntent is looked up through the invoice's payments
+      # Looks up open invoices for a subscription and attempts to pay them off-session
       def pay_open_invoices
-        stripe_client.v1.invoices.list({subscription: processor_id, status: :open, expand: ["data.payments"]}, stripe_options).auto_paging_each do |invoice|
-          payment_intent_id = invoice.payments.first&.payment&.payment_intent
-          retry_failed_payment(payment_intent_id: payment_intent_id) if payment_intent_id
+        stripe_client.v1.invoices.list({subscription: processor_id, status: :open}, stripe_options).auto_paging_each do |invoice|
+          stripe_client.v1.invoices.pay(invoice.id, {off_session: true}, stripe_options)
+        rescue ::Stripe::StripeError => e
+          Rails.logger.info "Retrying open invoice #{invoice.id} for #{processor_id} failed: #{e.message}"
         end
       rescue ::Stripe::StripeError => e
         raise Pay::Stripe::Error, e

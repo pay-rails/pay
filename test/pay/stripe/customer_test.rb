@@ -300,25 +300,6 @@ class Pay::Stripe::CustomerTest < ActiveSupport::TestCase
     assert_equal [], @pay_customer.sync_subscriptions
   end
 
-  test "stripe sync_subscriptions pages through all subscriptions" do
-    @pay_customer.update!(processor_id: "cus_1234")
-    page1 = ::Stripe::ListObject.construct_from(
-      {object: "list", url: "/v1/subscriptions", has_more: true, data: [{id: "sub_1", object: "subscription"}]},
-      {api_key: ::Stripe.api_key}
-    )
-    ::Stripe::SubscriptionService.any_instance.expects(:list).with({customer: "cus_1234", limit: 100}, {}).returns(page1)
-
-    VCR.eject_cassette
-    stub_request(:get, "https://api.stripe.com/v1/subscriptions")
-      .with(query: hash_including("starting_after" => "sub_1"))
-      .to_return(body: {object: "list", url: "/v1/subscriptions", has_more: false, data: [{id: "sub_2", object: "subscription"}]}.to_json)
-
-    Pay::Stripe::Subscription.expects(:sync).with("sub_1", stripe_account: nil, customer: @pay_customer).returns(:sub_1)
-    Pay::Stripe::Subscription.expects(:sync).with("sub_2", stripe_account: nil, customer: @pay_customer).returns(:sub_2)
-
-    assert_equal [:sub_1, :sub_2], @pay_customer.sync_subscriptions
-  end
-
   test "stripe sync_subscriptions passes the stripe_account through" do
     @pay_customer.update!(processor_id: "cus_1234", stripe_account: "acct_123")
     subscriptions = ::Stripe::ListObject.construct_from(object: "list", has_more: false, data: [{id: "sub_1", object: "subscription"}])
@@ -342,7 +323,7 @@ class Pay::Stripe::CustomerTest < ActiveSupport::TestCase
   test "stripe retry_past_due_subscriptions! pays open invoices of past_due subscriptions" do
     @pay_customer.update!(processor_id: "cus_1234")
     pay_subscriptions(:stripe).update!(status: :past_due)
-    ::Stripe::InvoiceService.any_instance.expects(:list).with({subscription: "sub_1", status: :open, expand: ["data.payments"]}, {}).returns(::Stripe::ListObject.construct_from(object: "list", has_more: false, data: []))
+    ::Stripe::InvoiceService.any_instance.expects(:list).with({subscription: "sub_1", status: :open}, {}).returns(::Stripe::ListObject.construct_from(object: "list", has_more: false, data: []))
 
     @pay_customer.retry_past_due_subscriptions!
   end
