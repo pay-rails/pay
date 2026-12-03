@@ -150,4 +150,42 @@ class Pay::Stripe::ChargeTest < ActiveSupport::TestCase
     assert_equal 5_00, invoice.post_payment_credit_notes_amount
     assert_equal 5_00, pay_subscription.charges.last.amount_refunded
   end
+
+  test "pdf_line_items handles nil pricing and unmatched discounts" do
+    charge = pay_charges(:stripe)
+    charge.update!(
+      amount: 10_00,
+      currency: "usd",
+      data: {
+        "stripe_invoice" => {
+          "id" => "in_1",
+          "object" => "invoice",
+          "subtotal" => 10_00,
+          "total_excluding_tax" => 10_00,
+          "discounts" => ["di_missing"],
+          "total_discount_amounts" => [],
+          "total_taxes" => [],
+          "lines" => {
+            "object" => "list",
+            "has_more" => false,
+            "data" => [
+              {
+                "id" => "il_1",
+                "object" => "line_item",
+                "description" => "Custom item",
+                "quantity" => 1,
+                "amount" => 10_00,
+                "currency" => "usd",
+                "pricing" => nil,
+                "discounts" => ["di_missing"]
+              }
+            ]
+          }
+        }
+      }
+    )
+
+    line_items = charge.pdf_line_items
+    assert_equal ["Custom item", 1, nil, "$10.00"], line_items[1]
+  end
 end

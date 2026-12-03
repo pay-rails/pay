@@ -37,9 +37,11 @@ module Pay
     def find_value_by_name(name)
       return @frozen_credentials.fetch(name) if @frozen_credentials
 
-      ENV["#{credential_scope.upcase}_#{name.upcase}"] ||
-        credentials&.dig(env, credential_scope, name) ||
+      [
+        ENV["#{credential_scope.upcase}_#{name.upcase}"],
+        credentials&.dig(env, credential_scope, name),
         credentials&.dig(credential_scope, name)
+      ].find { |value| !value.nil? }
     rescue ActiveSupport::MessageEncryptor::InvalidMessage
       Rails.logger.error <<~MESSAGE
         Rails was unable to decrypt credentials. Pay checks the Rails credentials to look for API keys for payment processors.

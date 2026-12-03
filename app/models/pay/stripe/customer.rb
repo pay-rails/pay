@@ -66,7 +66,7 @@ module Pay
         opts[:customer] = stripe_customer_id
 
         # Create subscription on Stripe
-        stripe_sub = stripe_client.v1.subscriptions.create(opts.merge(Pay::Stripe::Subscription.expand_options), stripe_options)
+        stripe_sub = stripe_client.v1.subscriptions.create(opts.merge(Pay::Stripe::Subscription.expand_options(opts[:expand])), stripe_options)
 
         # Save Pay::Subscription
         subscription = Pay::Stripe::Subscription.sync(stripe_sub.id, object: stripe_sub, name: name, customer: self)

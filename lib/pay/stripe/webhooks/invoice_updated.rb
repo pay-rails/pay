@@ -28,8 +28,6 @@ module Pay
           if latest_invoice_id.to_s == invoice.id.to_s
             Pay::Stripe::Subscription.sync(subscription_id, stripe_account: event.try(:account), customer: subscription.customer)
           end
-        rescue ::Stripe::StripeError => e
-          Rails.logger.error "Stripe Webhook Error (InvoiceUpdated): #{e.message}"
         end
       end
     end

@@ -213,6 +213,16 @@ class Pay::Stripe::ClientTest < ActiveSupport::TestCase
     assert_equal %w[si_1 si_2 si_3], pay_subscription.stripe_object.items.auto_paging_each.map(&:id)
   end
 
+  test "charges rebuilt from the database page through refunds with the customer's API key and Connect account" do
+    use_api_key_per_customer
+    charge = pay_charges(:stripe)
+    charge.update!(stripe_account: "acct_123", object: paged_list_owner("ch_1", "charge", :refunds, "re"))
+
+    stub_next_pages("/v1/charges/ch_1/refunds", "re", headers: {"Authorization" => "Bearer sk_test_customer_#{charge.customer.id}", "Stripe-Account" => "acct_123"})
+
+    assert_equal %w[re_1 re_2 re_3], charge.stripe_object.refunds.auto_paging_each.map(&:id)
+  end
+
   test "webhook events page through lists on the Connect account that sent them" do
     pay_webhook = stripe_webhook("invoice.paid", paged_list_owner("in_1", "invoice", :lines, "il"))
 

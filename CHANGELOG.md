@@ -2,6 +2,13 @@
 
 ### Unreleased
 
+* Fix `Pay::Env` and `Pay::Stripe.webhook_receive_test_events` so boolean `false` in Rails credentials is preserved instead of evaluating to `true`
+* `Pay::Stripe::Charge#stripe_object` now constructs objects via `Pay::Stripe.construct_from`, preserving `client_options` API keys and Connect `stripe_account` when paging sub-resources
+* `Pay::Stripe::Subscription#swap` and `Pay::Stripe::Customer#subscribe` now merge caller-supplied `:expand` options with Pay's required expands instead of overwriting them, and `swap` syncs the local subscription before raising `Pay::ActionRequired`
+* `Pay::Stripe::Subscription.sync` now sets `pause_starts_at` on the initial sync of a subscription already paused with `void`, and `Subscription#resume` clears `cancel_at_period_end` as well when resuming a subscription that is both void-paused and scheduled to cancel
+* Avoid a duplicate Stripe customer lookup when `customer.updated` webhooks sync the default payment method
+* Guard `Pay::Receipts#pdf_line_items` against `nil` line pricing and unmatched discounts on Stripe invoices
+
 ### 13.6.0
 
 * Stripe `customer.updated` webhooks retry the open invoices of past due subscriptions when the customer sets a new default payment method, instead of waiting for Stripe's next scheduled retry. Subscriptions with their own payment method are skipped. Apps that call `retry_past_due_subscriptions!` after updating a payment method can drop that call

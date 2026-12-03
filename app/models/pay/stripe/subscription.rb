@@ -86,6 +86,7 @@ module Pay
 
             pay_subscription.with_lock { pay_subscription.update!(attributes) }
           else
+            attributes[:pause_starts_at] = Time.at(subscription.items.first.current_period_end) if attributes[:pause_behavior] == "void"
             # Allow setting the subscription name in metadata, otherwise use the default
             name ||= subscription.metadata["pay_name"] || Pay.default_product_name
             pay_subscription = create!(attributes.merge(customer: pay_customer, name: name, processor_id: subscription.id))
@@ -115,9 +116,9 @@ module Pay
       end
 
       # Common expand options for all requests that create, retrieve, or update a Stripe Subscription
-      def self.expand_options
+      def self.expand_options(expand = nil)
         {
-          expand: [
+          expand: Array(expand) | [
             "default_payment_method",
             "discounts",
             "latest_invoice.confirmation_secret",
@@ -281,14 +282,17 @@ module Pay
         end
 
         if status_paused?
-          @api_record = stripe_client.v1.subscriptions.resume(processor_id, options.merge(expand_options), stripe_options)
+          @api_record = stripe_client.v1.subscriptions.resume(processor_id, options.merge(expand_options(options[:expand])), stripe_options)
         elsif paused?
-          unpause
+          params = {pause_collection: ""}
+          params[:cancel_at_period_end] = false if canceled?
+          @api_record = stripe_client.v1.subscriptions.update(processor_id, params.merge(options).merge(expand_options(options[:expand])), stripe_options)
+          update(pause_behavior: nil, pause_resumes_at: nil, pause_starts_at: nil)
         else
           @api_record = stripe_client.v1.subscriptions.update(processor_id, {
             trial_end: (on_trial? ? trial_ends_at.to_i : "now"),
             cancel_at_period_end: false
-          }.merge(expand_options), stripe_options)
+          }.merge(options).merge(expand_options(options[:expand])), stripe_options)
         end
         update(ends_at: nil, status: @api_record.status)
 
@@ -323,13 +327,15 @@ module Pay
             items: [{id: subscription_items.first.id, plan: plan, quantity: quantity}],
             proration_behavior: proration_behavior,
             trial_end: (on_trial? ? trial_ends_at.to_i : "now")
-          }.merge(expand_options).merge(options), stripe_options
+          }.merge(options).merge(expand_options(options[:expand])), stripe_options
         )
+
+        sync!(object: @api_record)
 
         # Validate that swap was successful and handle SCA if needed
         validate_latest_payment
 
-        sync!(object: @api_record)
+        self
       rescue ::Stripe::StripeError => e
         raise Pay::Stripe::Error, e
       end
@@ -416,8 +422,8 @@ module Pay
         {stripe_account: stripe_account}.compact
       end
 
-      def expand_options
-        self.class.expand_options
+      def expand_options(expand = nil)
+        self.class.expand_options(expand)
       end
 
       def interval_changes?(plan)

@@ -134,7 +134,7 @@ module Pay
 
       def stripe_object
         sync! if object.nil?
-        ::Stripe::Charge.construct_from(object)
+        Pay::Stripe.construct_from(::Stripe::Charge, object, customer: customer, stripe_account: stripe_account)
       end
 
       def sync!(**options)

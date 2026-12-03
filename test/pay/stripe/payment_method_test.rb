@@ -118,4 +118,10 @@ class Pay::Stripe::PaymentMethodTest < ActiveSupport::TestCase
 
     payment_method.detach
   end
+
+  test "Stripe sync skips customer api_record lookup when default is given" do
+    Pay::Stripe::Customer.any_instance.expects(:api_record).never
+    pay_payment_method = Pay::Stripe::PaymentMethod.sync("pm_123", object: fake_stripe_payment_method, default: true)
+    assert pay_payment_method.default?
+  end
 end

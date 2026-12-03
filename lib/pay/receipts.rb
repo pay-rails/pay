@@ -35,10 +35,13 @@ module Pay
 
       if stripe_invoice
         stripe_invoice.lines.auto_paging_each do |line|
-          items << [line.description, line.quantity, Pay::Currency.format(line.pricing.unit_amount_decimal, currency: line.currency), Pay::Currency.format(line.amount, currency: line.currency)]
+          unit_price = line.pricing&.unit_amount_decimal
+          items << [line.description, line.quantity, (Pay::Currency.format(unit_price, currency: line.currency) if unit_price), Pay::Currency.format(line.amount, currency: line.currency)]
 
           line.discounts.each do |discount_id|
-            discount = stripe_invoice.total_discount_amounts.find { |d| d.discount.id == discount_id }
+            discount = stripe_invoice.total_discount_amounts.find { |d| d.discount.try(:id) == discount_id }
+            next unless discount
+
             items << [discount_description(discount), nil, nil, Pay::Currency.format(-discount.amount, currency: currency)]
           end
         end
@@ -51,7 +54,9 @@ module Pay
 
       # Discounts on the invoice
       stripe_invoice&.discounts&.each do |discount_id|
-        discount = stripe_invoice.total_discount_amounts.find { |d| d.discount.id == discount_id }
+        discount = stripe_invoice.total_discount_amounts.find { |d| d.discount.try(:id) == discount_id }
+        next unless discount
+
         items << [nil, nil, discount_description(discount), Pay::Currency.format(-discount.amount, currency: currency)]
       end
 

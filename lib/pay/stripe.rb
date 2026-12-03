@@ -145,7 +145,9 @@ module Pay
 
     def self.webhook_receive_test_events
       value = super
-      value.blank? || ActiveModel::Type::Boolean.new.cast(value)
+      return true if value.nil? || (value.is_a?(String) && value.blank?)
+
+      ActiveModel::Type::Boolean.new.cast(value)
     end
 
     def self.configure_webhooks
