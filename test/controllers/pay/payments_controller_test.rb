@@ -10,6 +10,9 @@ class Pay::PaymentsControllerTest < EngineIntegrationTest
     assert_includes response.body, %(data-payment-intent-public-key-value="#{Pay::Stripe.public_key}")
     assert_includes response.body, %(data-payment-intent-stripe-account-value="")
     assert_includes response.body, %(data-payment-intent-setup-intent-value="false")
+    assert_includes response.body, "this.stripe.handleNextAction"
+    refute_includes response.body, "cardholder-name"
+    refute_includes response.body, "data-payment-intent-customer-value"
     refute_includes response.body[response.body.index("<script")..], "<%"
   end
 
