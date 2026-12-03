@@ -2,6 +2,7 @@
 
 ### Unreleased
 
+* Fix the SCA payment confirmation page to handle `requires_action` intents with `stripe.handleNextAction({clientSecret})` instead of calling `confirmPayment`/`confirmSetup` without Elements, remove the unused cardholder name input left over from Card Element, and pin the CDN Tailwind and Stimulus assets with Subresource Integrity hashes
 * `Pay::Stripe::Customer#api_record` no longer acquires a database row lock or reloads the record when `processor_id` is already set, avoiding holding DB locks across Stripe HTTP calls on reads
 * `Pay::Stripe.sync_checkout_session` now retries `InvalidRequestError` raised inside `Subscription.sync` and `Charge.sync` (which wrap Stripe errors in `Pay::Stripe::Error`) and fixes the off-by-one retry count
 * `Pay::Stripe.sync_checkout_session` wraps other `Stripe::StripeError` exceptions in `Pay::Stripe::Error`

@@ -6,8 +6,6 @@
   data-payment-intent-client-secret-value="<%= @payment.client_secret %>"
   data-payment-intent-status-value="<%= @payment.status %>"
   data-payment-intent-setup-intent-value="<%= @payment.setup_intent? %>"
-  data-payment-intent-customer-value="<%= @payment.customer %>"
-  data-payment-intent-name-missing-message-value="<%= t("pay.requires_action.name_missing") %>"
   data-payment-intent-confirmed-message-value="<%= t("requires_action.success", scope: scope) %>"
   class="h-screen md:flex md:justify-center md:items-center">
   <div class="w-full max-w-lg">
@@ -44,13 +42,7 @@
           <p class="mb-6"><%=t "requires_action.description", scope: scope %></p>
 
           <div data-payment-intent-target="cardFields" class="hidden">
-            <!-- Name -->
-            <label for="cardholder-name" class="inline-block text-sm text-gray-700 font-semibold mb-2"><%=t "pay.requires_action.full_name" %></label>
-            <input data-payment-intent-target="name" id="cardholder-name" type="text" placeholder="Jane Doe" required autofocus class="mt-1 mb-6 block w-full px-3 py-2 rounded-md border border-gray-300 shadow-sm focus:outline-none focus:border-blue-300 focus:ring focus:ring-blue-200 focus:ring-opacity-50">
-
-            <!-- Card -->
-            <label for="card-element" class="inline-block text-sm text-gray-700 font-semibold mb-2"><%=t "pay.requires_action.card" %></label>
-            <div data-payment-intent-target="card" id="card-element" class="mt-1 mb-6 block w-full px-3 py-4 rounded-md border border-gray-300 shadow-sm focus:outline-none focus:border-blue-300 focus:ring focus:ring-blue-200 focus:ring-opacity-50"></div>
+            <div data-payment-intent-target="card" class="mt-1 mb-6 block w-full px-3 py-4 rounded-md border border-gray-300 shadow-sm focus:outline-none focus:border-blue-300 focus:ring focus:ring-blue-200 focus:ring-opacity-50"></div>
           </div>
 
           <!-- Pay Button -->
@@ -70,19 +62,17 @@
 </div>
 
 <script type="module">
-  import { Application, Controller } from 'https://unpkg.com/@hotwired/stimulus/dist/stimulus.js'
+  import { Application, Controller } from '@hotwired/stimulus'
   const application = Application.start()
 
   application.register('payment-intent', class extends Controller {
-    static targets = ["error", "errorMessage", "success", "successMessage", "form", "button", "name", "card", "cardFields"]
+    static targets = ["error", "errorMessage", "success", "successMessage", "form", "button", "card", "cardFields"]
     static values = {
       publicKey: String,
       stripeAccount: String,
       clientSecret: String,
-      customer: String,
       status: String,
       setupIntent: Boolean,
-      nameMissingMessage: String,
       confirmedMessage: String,
       errorMessage: String,
       successMessage: String,
@@ -98,8 +88,7 @@
     connect() {
       if (this.hasCardTarget) {
         this.elements = this.stripe.elements({clientSecret: this.clientSecretValue})
-        this.payment =  this.elements.create('payment')
-        this.payment.mount(this.cardTarget)
+        this.elements.create('payment').mount(this.cardTarget)
       }
     }
 
@@ -107,39 +96,37 @@
       switch(this.statusValue) {
         case "requires_action":
           this.processingValue = true
-          this.confirm({clientSecret: this.clientSecretValue})
+          this.stripe.handleNextAction({clientSecret: this.clientSecretValue}).then(this.handleConfirmResult.bind(this))
           break
         case "requires_payment_method":
           this.cardFieldsTarget.classList.toggle("hidden", false)
+          break
+        case "succeeded":
+        case "processing":
+          if (this.hasFormTarget) {
+            this.completeValue = true
+            this.successMessageValue = this.confirmedMessageValue
+          }
           break
       }
     }
 
     confirmPayment() {
       this.processingValue = true
-      this.confirm({elements: this.elements})
-    }
-
-    // SetupIntents (saving a payment method) and PaymentIntents confirm through different Stripe.js methods
-    confirm(options) {
-      const params = {...options, confirmParams: { return_url: document.location.href }}
+      const params = {elements: this.elements, confirmParams: {return_url: document.location.href}}
       const result = this.setupIntentValue ? this.stripe.confirmSetup(params) : this.stripe.confirmPayment(params)
       result.then(this.handleConfirmResult.bind(this))
     }
 
     handleConfirmResult(result) {
       this.processingValue = false
+      const intent = result.error ? (result.error.payment_intent || result.error.setup_intent) : (result.paymentIntent || result.setupIntent)
+      const lastError = intent && (intent.last_payment_error || intent.last_setup_error)
+      this.errorMessageValue = result.error?.message || lastError?.message || ""
 
-      if (result.error) {
-        if (result.error.code === 'parameter_invalid_empty' &&
-          result.error.param === 'payment_method_data[billing_details][name]') {
-          this.errorMessageValue = this.nameMissingMessageValue
-        } else {
-          this.errorMessageValue = result.error.message
-          const intent = result.error.payment_intent || result.error.setup_intent
-          if (intent) { this.statusValue = intent.status }
-        }
-      } else {
+      if (intent) {
+        this.statusValue = intent.status
+      } else if (!result.error) {
         this.completeValue = true
         this.successMessageValue = this.confirmedMessageValue
       }
