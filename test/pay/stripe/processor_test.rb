@@ -58,6 +58,20 @@ class Pay::Stripe::ProcessorTest < ActiveSupport::TestCase
     end
   end
 
+  test "webhook_receive_test_events respects boolean false in Rails credentials" do
+    with_env("STRIPE_WEBHOOK_RECEIVE_TEST_EVENTS" => nil) do
+      Pay::Stripe.stubs(:credentials).returns(test: {stripe: {webhook_receive_test_events: false}}, stripe: {webhook_receive_test_events: true})
+      assert_equal false, Pay::Stripe.webhook_receive_test_events
+    end
+  end
+
+  test "env does not read Rails credentials when ENV var is set" do
+    with_env("STRIPE_PRIVATE_KEY" => "sk_from_env") do
+      Pay::Stripe.expects(:credentials).never
+      assert_equal "sk_from_env", Pay::Stripe.private_key
+    end
+  end
+
   test "can generate a client_reference_id for a model" do
     user = users(:none)
     assert_equal "User_#{user.id}", Pay::Stripe.to_client_reference_id(user)

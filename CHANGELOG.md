@@ -2,6 +2,12 @@
 
 ### Unreleased
 
+* Fix `Pay::Env` and `Pay::Stripe.webhook_receive_test_events` so boolean `false` in Rails credentials is preserved instead of evaluating to `true`
+* `Pay::Stripe::Charge#stripe_object` now constructs objects via `Pay::Stripe.construct_from`, preserving `client_options` API keys and Connect `stripe_account` when paging sub-resources
+* `Pay::Stripe::Subscription#swap` and `Pay::Stripe::Customer#subscribe` now merge caller-supplied `:expand` options with Pay's required expands instead of overwriting them, and `swap` syncs the local subscription before raising `Pay::ActionRequired`
+* `Pay::Stripe::Subscription.sync` now sets `pause_starts_at` on the initial sync of a subscription already paused with `void`, and `Subscription#resume` clears `cancel_at_period_end` as well when resuming a subscription that is both void-paused and scheduled to cancel
+* Avoid a duplicate Stripe customer lookup when `customer.updated` webhooks sync the default payment method
+* Guard `Pay::Receipts#pdf_line_items` against `nil` line pricing and unmatched discounts on Stripe invoices
 * Fix the SCA payment confirmation page to handle `requires_action` intents with `stripe.handleNextAction({clientSecret})` instead of calling `confirmPayment`/`confirmSetup` without Elements, remove the unused cardholder name input left over from Card Element, and pin the CDN Tailwind and Stimulus assets with Subresource Integrity hashes
 * `Pay::Stripe::Customer#api_record` no longer acquires a database row lock or reloads the record when `processor_id` is already set, avoiding holding DB locks across Stripe HTTP calls on reads
 * `Pay::Stripe.sync_checkout_session` now retries `InvalidRequestError` raised inside `Subscription.sync` and `Charge.sync` (which wrap Stripe errors in `Pay::Stripe::Error`) and fixes the off-by-one retry count

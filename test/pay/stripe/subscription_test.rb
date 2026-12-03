@@ -610,6 +610,50 @@ class Pay::Stripe::SubscriptionTest < ActiveSupport::TestCase
     assert_raises(Pay::Stripe::Error) { Pay::Stripe::Subscription.sync("sub_missing") }
   end
 
+  test "stripe swap merges caller expand with default expand options" do
+    pay_subscription = pay_subscriptions(:stripe)
+    pay_subscription.update!(object: fake_stripe_subscription(id: "sub_1").to_hash)
+    expects_swap_update(has_entry(expand: includes("customer", "latest_invoice.payments")))
+
+    pay_subscription.swap("price_new", expand: ["customer"])
+  end
+
+  test "stripe swap syncs local record before raising Pay::ActionRequired" do
+    pay_subscription = pay_subscriptions(:stripe)
+    pay_subscription.update!(object: fake_stripe_subscription(id: "sub_1").to_hash)
+    updated_hash = fake_stripe_subscription(id: "sub_1", latest_invoice: fake_stripe_open_invoice(payment_intent: "pi_1")).to_hash
+    updated_hash[:items][:data][0][:price][:id] = "price_new"
+    updated = ::Stripe::Subscription.construct_from(updated_hash)
+    ::Stripe::SubscriptionService.any_instance.expects(:update).returns(updated)
+    ::Stripe::PaymentIntentService.any_instance.expects(:retrieve).with("pi_1", {}, {}).returns(::Stripe::PaymentIntent.construct_from(id: "pi_1", status: "requires_action"))
+
+    assert_raises(Pay::ActionRequired) { pay_subscription.swap("price_new") }
+    assert_equal "price_new", pay_subscription.reload.processor_plan
+  end
+
+  test "stripe initial sync sets pause_starts_at for void-paused subscriptions" do
+    freeze_time
+    pay_subscription = Pay::Stripe::Subscription.sync(
+      "sub_new_paused",
+      object: fake_stripe_subscription(id: "sub_new_paused", pause_collection: {behavior: "void", resumes_at: nil}, current_period_end: 1.day.from_now)
+    )
+    assert_equal 1.day.from_now, pay_subscription.pause_starts_at
+  end
+
+  test "stripe resume clears cancellation as well when void-paused and scheduled to cancel" do
+    pay_subscription = pay_subscriptions(:stripe)
+    pay_subscription.update!(pause_behavior: "void", pause_starts_at: 1.day.from_now, ends_at: 1.day.from_now)
+    ::Stripe::SubscriptionService.any_instance.expects(:update).with(
+      "sub_1",
+      has_entries(pause_collection: "", cancel_at_period_end: false),
+      {}
+    ).returns(fake_stripe_subscription(id: "sub_1", status: "active"))
+
+    pay_subscription.resume
+    assert_nil pay_subscription.reload.pause_behavior
+    assert_nil pay_subscription.ends_at
+  end
+
   private
 
   # Creates a new Stripe customer with a card and subscribes them through the API
