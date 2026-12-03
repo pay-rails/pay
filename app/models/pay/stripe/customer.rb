@@ -24,7 +24,9 @@ module Pay
       end
 
       def api_record(expand: ["tax", "invoice_credit_balance"])
-        unless processor_id?
+        if processor_id?
+          stripe_client.v1.customers.retrieve(processor_id, {expand: expand}, stripe_options)
+        else
           created = with_lock do
             unless processor_id?
               stripe_client.v1.customers.create(api_record_attributes.merge(expand: expand), stripe_options).tap do |customer|
@@ -32,10 +34,8 @@ module Pay
               end
             end
           end
-          return created if created
+          created || api_record(expand: expand)
         end
-
-        stripe_client.v1.customers.retrieve(processor_id, {expand: expand}, stripe_options)
       rescue ::Stripe::StripeError => e
         raise Pay::Stripe::Error, e
       end

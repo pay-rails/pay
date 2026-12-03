@@ -102,7 +102,7 @@ class Pay::Stripe::ProcessorTest < ActiveSupport::TestCase
 
   test "sync_checkout_session retries when Subscription.sync wraps an InvalidRequestError" do
     session = ::Stripe::Checkout::Session.construct_from(id: "cs_1", object: "checkout.session", mode: "subscription", subscription: "sub_1", customer: "cus_1234")
-    ::Stripe::Checkout::SessionService.any_instance.stubs(:retrieve).returns(session)
+    ::Stripe::Checkout::SessionService.any_instance.expects(:retrieve).once.returns(session)
     ::Stripe::SubscriptionService.any_instance.stubs(:retrieve)
       .raises(::Stripe::InvalidRequestError.new("No such subscription", "subscription"))
       .then.returns(fake_stripe_subscription(id: "sub_1"))

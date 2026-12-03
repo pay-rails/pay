@@ -3,7 +3,9 @@
 ### Unreleased
 
 * `Pay::Stripe::Customer#api_record` no longer acquires a database row lock or reloads the record when `processor_id` is already set, avoiding holding DB locks across Stripe HTTP calls on reads
-* `Pay::Stripe.sync_checkout_session` now retries `InvalidRequestError` raised inside `Subscription.sync` / `Charge.sync` (which wrap Stripe errors in `Pay::Stripe::Error`), wraps other `Stripe::StripeError` exceptions in `Pay::Stripe::Error`, fixes the off-by-one retry count, supports `setup` mode sessions, and forwards `customer:` for `Pay::Stripe.client_options`
+* `Pay::Stripe.sync_checkout_session` now retries `InvalidRequestError` raised inside `Subscription.sync` and `Charge.sync` (which wrap Stripe errors in `Pay::Stripe::Error`) and fixes the off-by-one retry count
+* `Pay::Stripe.sync_checkout_session` wraps other `Stripe::StripeError` exceptions in `Pay::Stripe::Error`
+* `Pay::Stripe.sync_checkout_session` now supports `setup` mode sessions and accepts `customer:` for `Pay::Stripe.client_options`
 
 ### 13.6.0
 

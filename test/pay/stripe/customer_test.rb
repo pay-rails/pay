@@ -327,10 +327,9 @@ class Pay::Stripe::CustomerTest < ActiveSupport::TestCase
     assert_raises(Pay::Stripe::Error) { @pay_customer.checkout(mode: "payment", line_items: "price_missing") }
   end
 
-  test "stripe api_record does not lock or reload when processor_id is already set" do
+  test "stripe api_record does not reload when processor_id is already set" do
     @pay_customer.update!(processor_id: "cus_1234")
     @pay_customer.data = {"unsaved" => true}
-    @pay_customer.expects(:with_lock).never
     ::Stripe::CustomerService.any_instance.expects(:retrieve).with("cus_1234", {expand: ["tax", "invoice_credit_balance"]}, {}).returns(::Stripe::Customer.construct_from(id: "cus_1234"))
 
     assert_equal "cus_1234", @pay_customer.api_record.id

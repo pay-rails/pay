@@ -234,8 +234,8 @@ module Pay
 
     # Subscriptions aren't always immediately associated, so we want to retry by default
     def self.sync_checkout_session(session_id, stripe_account: nil, customer: nil, try: 0, retries: 5)
-      checkout_session = Pay::Stripe.client(customer: customer).v1.checkout.sessions.retrieve(session_id, {expand: ["payment_intent.latest_charge"]}, {stripe_account: stripe_account}.compact)
-      pay_customer = customer || find_pay_customer(checkout_session.customer)
+      checkout_session ||= Pay::Stripe.client(customer: customer).v1.checkout.sessions.retrieve(session_id, {expand: ["payment_intent.latest_charge"]}, {stripe_account: stripe_account}.compact)
+      pay_customer ||= customer || find_pay_customer(checkout_session.customer)
 
       case checkout_session.mode
       when "payment"
@@ -252,14 +252,15 @@ module Pay
         end
       end
     rescue ::Stripe::StripeError, Pay::Stripe::Error => e
-      invalid_request = e.is_a?(::Stripe::InvalidRequestError) || e.cause.is_a?(::Stripe::InvalidRequestError)
       try += 1
-      if !invalid_request || try > retries
-        e.is_a?(Pay::Stripe::Error) ? raise : raise(Pay::Stripe::Error, e)
+      if [e, e.cause].any?(::Stripe::InvalidRequestError) && try <= retries
+        sleep 0.15 * try
+        retry
+      elsif e.is_a?(Pay::Stripe::Error)
+        raise
+      else
+        raise Pay::Stripe::Error, e
       end
-
-      sleep 0.15 * try
-      retry
     end
   end
 end
