@@ -42,8 +42,7 @@
           <p class="mb-6"><%=t "requires_action.description", scope: scope %></p>
 
           <div data-payment-intent-target="cardFields" class="hidden">
-            <!-- Card -->
-            <div data-payment-intent-target="card" id="card-element" class="mt-1 mb-6 block w-full px-3 py-4 rounded-md border border-gray-300 shadow-sm focus:outline-none focus:border-blue-300 focus:ring focus:ring-blue-200 focus:ring-opacity-50"></div>
+            <div data-payment-intent-target="card" class="mt-1 mb-6 block w-full px-3 py-4 rounded-md border border-gray-300 shadow-sm focus:outline-none focus:border-blue-300 focus:ring focus:ring-blue-200 focus:ring-opacity-50"></div>
           </div>
 
           <!-- Pay Button -->
@@ -63,7 +62,7 @@
 </div>
 
 <script type="module">
-  import { Application, Controller } from 'https://unpkg.com/@hotwired/stimulus@3.2.2/dist/stimulus.js'
+  import { Application, Controller } from '@hotwired/stimulus'
   const application = Application.start()
 
   application.register('payment-intent', class extends Controller {
@@ -89,8 +88,7 @@
     connect() {
       if (this.hasCardTarget) {
         this.elements = this.stripe.elements({clientSecret: this.clientSecretValue})
-        this.payment = this.elements.create('payment')
-        this.payment.mount(this.cardTarget)
+        this.elements.create('payment').mount(this.cardTarget)
       }
     }
 
@@ -102,6 +100,13 @@
           break
         case "requires_payment_method":
           this.cardFieldsTarget.classList.toggle("hidden", false)
+          break
+        case "succeeded":
+        case "processing":
+          if (this.hasFormTarget) {
+            this.completeValue = true
+            this.successMessageValue = this.confirmedMessageValue
+          }
           break
       }
     }
@@ -115,19 +120,15 @@
 
     handleConfirmResult(result) {
       this.processingValue = false
+      const intent = result.error ? (result.error.payment_intent || result.error.setup_intent) : (result.paymentIntent || result.setupIntent)
+      const lastError = intent && (intent.last_payment_error || intent.last_setup_error)
+      this.errorMessageValue = result.error?.message || lastError?.message || ""
 
-      if (result.error) {
-        this.errorMessageValue = result.error.message
-        const intent = result.error.payment_intent || result.error.setup_intent
-        if (intent) { this.statusValue = intent.status }
-      } else {
-        const intent = result.paymentIntent || result.setupIntent
-        if (intent && intent.status === "requires_payment_method") {
-          this.statusValue = intent.status
-        } else {
-          this.completeValue = true
-          this.successMessageValue = this.confirmedMessageValue
-        }
+      if (intent) {
+        this.statusValue = intent.status
+      } else if (!result.error) {
+        this.completeValue = true
+        this.successMessageValue = this.confirmedMessageValue
       }
     }
 
