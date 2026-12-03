@@ -2,7 +2,7 @@
 
 ### Unreleased
 
-* Stripe `customer.updated` webhooks retry the open invoices of past due and unpaid subscriptions when the customer's default payment method changes, instead of waiting for Stripe's next scheduled retry
+* Stripe `customer.updated` webhooks retry the open invoices of past due subscriptions when the customer sets a new default payment method, instead of waiting for Stripe's next scheduled retry. Subscriptions with their own payment method are skipped. Apps that call `retry_past_due_subscriptions!` after updating a payment method can drop that call
 
 ### 13.5.0
 

@@ -30,15 +30,24 @@ class Pay::Stripe::Webhooks::CustomerUpdatedTest < ActiveSupport::TestCase
   end
 
   test "retries past due subscriptions when the default payment method changes" do
-    @pay_customer.subscriptions.update_all(status: :past_due)
-    expect_stripe_customer_lookup
+    @pay_customer.subscriptions.update_all(status: :past_due, payment_method_id: nil)
+    expect_stripe_customer_lookup(default_payment_method: "pm_2000")
+    Pay::Stripe::PaymentMethod.expects(:sync)
     Pay::Stripe::Subscription.any_instance.expects(:pay_open_invoices).once
     Pay::Stripe::Webhooks::CustomerUpdated.new.call(stripe_event("customer.updated"))
   end
 
-  test "does not retry past due subscriptions when other attributes change" do
-    @pay_customer.subscriptions.update_all(status: :past_due)
+  test "does not retry past due subscriptions when the default payment method is removed" do
+    @pay_customer.subscriptions.update_all(status: :past_due, payment_method_id: nil)
     expect_stripe_customer_lookup
+    Pay::Stripe::Subscription.any_instance.expects(:pay_open_invoices).never
+    Pay::Stripe::Webhooks::CustomerUpdated.new.call(stripe_event("customer.updated"))
+  end
+
+  test "does not retry past due subscriptions when other attributes change" do
+    @pay_customer.subscriptions.update_all(status: :past_due, payment_method_id: nil)
+    expect_stripe_customer_lookup(default_payment_method: "pm_2000")
+    Pay::Stripe::PaymentMethod.expects(:sync)
     Pay::Stripe::Subscription.any_instance.expects(:pay_open_invoices).never
     event = stripe_event("customer.updated")
     event.data.previous_attributes = {email: "old@example.org"}
@@ -47,10 +56,10 @@ class Pay::Stripe::Webhooks::CustomerUpdatedTest < ActiveSupport::TestCase
 
   private
 
-  def expect_stripe_customer_lookup
+  def expect_stripe_customer_lookup(default_payment_method: nil)
     Pay::Stripe::Customer.any_instance.expects(:api_record).returns(::Stripe::Customer.construct_from(
       invoice_credit_balance: Stripe::Util.convert_to_stripe_object({usd: 12345}),
-      invoice_settings: Stripe::Util.convert_to_stripe_object({default_payment_method: nil}),
+      invoice_settings: Stripe::Util.convert_to_stripe_object({default_payment_method: default_payment_method}),
       currency: "usd"
     ))
   end
