@@ -26,7 +26,10 @@ module Pay
           # Sync default card
           if (payment_method_id = stripe_customer.invoice_settings.default_payment_method)
             Pay::Stripe::PaymentMethod.sync(payment_method_id, stripe_account: event.try(:account), customer: pay_customer, default: true)
-            retry_open_invoices(pay_customer) if default_payment_method_changed?(event)
+            if default_payment_method_changed?(event)
+              use_customer_default_payment_method(pay_customer, payment_method_id) if Pay::Stripe.apply_payment_method_to_subscriptions
+              retry_open_invoices(pay_customer)
+            end
           else
             # No default payment method set
             pay_customer.payment_methods.update_all(default: false)
@@ -37,6 +40,18 @@ module Pay
 
         def default_payment_method_changed?(event)
           event.data.previous_attributes.to_hash[:invoice_settings]&.key?(:default_payment_method)
+        end
+
+        # Moves subscriptions that have their own payment method onto the customer's new default.
+        # Subscriptions paid by sending invoices aren't charged automatically, so they're left alone.
+        def use_customer_default_payment_method(pay_customer, payment_method_id)
+          subscriptions = pay_customer.subscriptions.where.not(status: %w[canceled incomplete incomplete_expired]).where.not(payment_method_id: [nil, payment_method_id])
+          subscriptions.each do |subscription|
+            next if subscription.object&.dig("collection_method") == "send_invoice"
+            subscription.use_customer_default_payment_method
+          rescue Pay::Error => e
+            Rails.logger.info "Moving #{subscription.processor_id} to the default payment method failed: #{e.message}"
+          end
         end
 
         # Retry past due invoices as soon as a new default payment method is set,

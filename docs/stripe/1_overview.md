@@ -63,6 +63,17 @@ For metered billing, this is helpful since invoices aren't issued until the cust
 
 For standard billing, the user pre-pays for a month. They can resume the `unpaid` subscription or start a new subscription without over/under charging them.
 
+When a customer sets a new default payment method, Pay retries the open invoices of their `past_due` subscriptions right away. Stripe charges a subscription's own payment method before the customer's default, though, and Stripe Checkout sets one on every subscription it creates with a payment method. Those subscriptions keep charging the old card.
+
+If your customers have one payment method for all their subscriptions, like a billing page with a single "Update payment method" button, turn on:
+
+```ruby
+# config/initializers/pay.rb
+Pay::Stripe.apply_payment_method_to_subscriptions = true
+```
+
+When a customer sets a new default payment method, their subscriptions then switch to it before the retry, except subscriptions paid by sending invoices. Pay also sets `payment_settings.save_default_payment_method` to `on_subscription` on each subscription once it starts, so the card a customer pays an invoice with, for example a new card on Stripe's hosted invoice page, is charged for the invoices after it.
+
 ## Stripe Terminal
 
 Collecting in-person payments with Stripe Terminal is also easy with Pay. You can use the `terminal_charge` method to create a charge with the `card_present` payment method type and manual capture to be used with Terminal.

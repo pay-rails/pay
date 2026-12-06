@@ -7,6 +7,10 @@ class Pay::Stripe::Webhooks::SubscriptionUpdatedTest < ActiveSupport::TestCase
     @pay_customer.update(processor_id: @event.data.object.customer)
   end
 
+  teardown do
+    Pay::Stripe.apply_payment_method_to_subscriptions = nil
+  end
+
   test "nothing happens if a owner can't be found" do
     ::Stripe::SubscriptionService.any_instance.stubs(:retrieve).returns stripe_subscription_from_event
     Pay::Subscription.any_instance.expects(:update).never
@@ -74,7 +78,42 @@ class Pay::Stripe::Webhooks::SubscriptionUpdatedTest < ActiveSupport::TestCase
     assert_nil subscription.reload.ends_at
   end
 
+  test "keeps the payment method invoices are paid with when payment methods apply to subscriptions" do
+    Pay::Stripe.apply_payment_method_to_subscriptions = true
+    create_stripe_subscription(processor_id: @event.data.object.id)
+    ::Stripe::SubscriptionService.any_instance.stubs(:retrieve).returns active_subscription(payment_settings: {save_default_payment_method: "off"})
+    ::Stripe::SubscriptionService.any_instance.expects(:update).with(@event.data.object.id, {payment_settings: {save_default_payment_method: "on_subscription"}}, {}).once
+    Pay::Stripe::Webhooks::SubscriptionUpdated.new.call(@event)
+  end
+
+  test "doesn't update subscriptions that already keep the payment method" do
+    Pay::Stripe.apply_payment_method_to_subscriptions = true
+    create_stripe_subscription(processor_id: @event.data.object.id)
+    ::Stripe::SubscriptionService.any_instance.stubs(:retrieve).returns active_subscription(payment_settings: {save_default_payment_method: "on_subscription"})
+    ::Stripe::SubscriptionService.any_instance.expects(:update).never
+    Pay::Stripe::Webhooks::SubscriptionUpdated.new.call(@event)
+  end
+
+  test "waits until an incomplete subscription starts to keep the payment method" do
+    Pay::Stripe.apply_payment_method_to_subscriptions = true
+    create_stripe_subscription(processor_id: @event.data.object.id)
+    ::Stripe::SubscriptionService.any_instance.stubs(:retrieve).returns active_subscription(status: "incomplete")
+    ::Stripe::SubscriptionService.any_instance.expects(:update).never
+    Pay::Stripe::Webhooks::SubscriptionUpdated.new.call(@event)
+  end
+
+  test "doesn't change payment settings by default" do
+    create_stripe_subscription(processor_id: @event.data.object.id)
+    ::Stripe::SubscriptionService.any_instance.stubs(:retrieve).returns active_subscription
+    ::Stripe::SubscriptionService.any_instance.expects(:update).never
+    Pay::Stripe::Webhooks::SubscriptionUpdated.new.call(@event)
+  end
+
   private
+
+  def active_subscription(**values)
+    stripe_subscription_from_event(**values.reverse_merge(status: "active", collection_method: "charge_automatically", ended_at: nil, cancel_at: nil))
+  end
 
   def stripe_subscription_from_event(**values)
     values.reverse_merge!(@event.data.object.to_hash)

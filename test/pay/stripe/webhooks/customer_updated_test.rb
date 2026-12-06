@@ -5,6 +5,10 @@ class Pay::Stripe::Webhooks::CustomerUpdatedTest < ActiveSupport::TestCase
     @pay_customer = pay_customers(:stripe)
   end
 
+  teardown do
+    Pay::Stripe.apply_payment_method_to_subscriptions = nil
+  end
+
   test "removes default payment method if default payment method set to null" do
     event = stripe_event("customer.updated")
     expect_stripe_customer_lookup
@@ -60,6 +64,36 @@ class Pay::Stripe::Webhooks::CustomerUpdatedTest < ActiveSupport::TestCase
     event = stripe_event("customer.updated")
     event.data.previous_attributes = {email: "old@example.org"}
     Pay::Stripe::Webhooks::CustomerUpdated.new.call(event)
+  end
+
+  test "moves subscriptions with their own payment method to the new default before retrying past due ones" do
+    Pay::Stripe.apply_payment_method_to_subscriptions = true
+    subscription = pay_subscriptions(:stripe)
+    subscription.update!(status: :past_due, payment_method_id: "pm_custom")
+    expect_stripe_customer_lookup(default_payment_method: "pm_2000")
+    Pay::Stripe::PaymentMethod.expects(:sync)
+    ::Stripe::SubscriptionService.any_instance.expects(:update).with(subscription.processor_id, {default_payment_method: ""}, {}).once
+    Pay::Stripe::Subscription.any_instance.expects(:pay_open_invoices).once
+    Pay::Stripe::Webhooks::CustomerUpdated.new.call(stripe_event("customer.updated"))
+    assert_nil subscription.reload.payment_method_id
+  end
+
+  test "leaves subscriptions paid by sending invoices on their own payment method" do
+    Pay::Stripe.apply_payment_method_to_subscriptions = true
+    pay_subscriptions(:stripe).update!(payment_method_id: "pm_custom", object: {"collection_method" => "send_invoice"})
+    expect_stripe_customer_lookup(default_payment_method: "pm_2000")
+    Pay::Stripe::PaymentMethod.expects(:sync)
+    ::Stripe::SubscriptionService.any_instance.expects(:update).never
+    Pay::Stripe::Webhooks::CustomerUpdated.new.call(stripe_event("customer.updated"))
+  end
+
+  test "leaves subscriptions already on the new default payment method" do
+    Pay::Stripe.apply_payment_method_to_subscriptions = true
+    pay_subscriptions(:stripe).update!(payment_method_id: "pm_2000")
+    expect_stripe_customer_lookup(default_payment_method: "pm_2000")
+    Pay::Stripe::PaymentMethod.expects(:sync)
+    ::Stripe::SubscriptionService.any_instance.expects(:update).never
+    Pay::Stripe::Webhooks::CustomerUpdated.new.call(stripe_event("customer.updated"))
   end
 
   private
