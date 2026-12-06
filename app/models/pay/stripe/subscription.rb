@@ -378,14 +378,6 @@ module Pay
         raise Pay::Stripe::Error, e
       end
 
-      # Charges the customer's default payment method instead of the one set on the subscription
-      def use_customer_default_payment_method
-        stripe_client.v1.subscriptions.update(processor_id, {default_payment_method: ""}, stripe_options)
-        update!(payment_method_id: nil)
-      rescue ::Stripe::StripeError => e
-        raise Pay::Stripe::Error, e
-      end
-
       # Keeps the payment method a customer pays an invoice with for the subscription's future invoices
       def save_payment_method_on_subscription
         stripe_client.v1.subscriptions.update(processor_id, {payment_settings: {save_default_payment_method: "on_subscription"}}, stripe_options)

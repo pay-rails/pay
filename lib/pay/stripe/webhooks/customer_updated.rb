@@ -48,7 +48,7 @@ module Pay
           subscriptions = pay_customer.subscriptions.where.not(status: %w[canceled incomplete incomplete_expired]).where.not(payment_method_id: [nil, payment_method_id])
           subscriptions.each do |subscription|
             next if subscription.object&.dig("collection_method") == "send_invoice"
-            subscription.use_customer_default_payment_method
+            subscription.update_payment_method("")
           rescue Pay::Error => e
             Rails.logger.info "Moving #{subscription.processor_id} to the default payment method failed: #{e.message}"
           end

@@ -2,7 +2,8 @@
 
 ### Unreleased
 
-* Add `Pay::Stripe.apply_payment_method_to_subscriptions` for apps where customers have one payment method for all their subscriptions. When a customer sets a new default payment method, `customer.updated` webhooks move their subscriptions off any payment method set on the subscription (Stripe Checkout sets one) before retrying past due invoices, and subscription webhooks set `payment_settings.save_default_payment_method` to `on_subscription` so a card used to pay an invoice is kept
+* Add `Pay::Stripe.apply_payment_method_to_subscriptions` for apps where customers have one payment method for all their subscriptions: a new default payment method replaces the one set on their subscriptions, and the card a customer pays an invoice with is kept for later invoices. See docs/stripe/1_overview.md
+
 ### 13.7.0
 
 * Fix `Pay::Env` and `Pay::Stripe.webhook_receive_test_events` so boolean `false` in Rails credentials is preserved instead of evaluating to `true`

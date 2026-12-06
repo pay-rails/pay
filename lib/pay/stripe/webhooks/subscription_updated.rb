@@ -14,7 +14,7 @@ module Pay
         def save_payment_method_on_subscription(pay_subscription)
           subscription = pay_subscription.api_record
           return if subscription.payment_settings&.save_default_payment_method == "on_subscription"
-          return unless subscription.collection_method == "charge_automatically"
+          return if subscription.collection_method == "send_invoice"
           return if subscription.status.in?(%w[incomplete incomplete_expired canceled])
 
           pay_subscription.save_payment_method_on_subscription

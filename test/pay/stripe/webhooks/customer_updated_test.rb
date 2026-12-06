@@ -72,7 +72,7 @@ class Pay::Stripe::Webhooks::CustomerUpdatedTest < ActiveSupport::TestCase
     subscription.update!(status: :past_due, payment_method_id: "pm_custom")
     expect_stripe_customer_lookup(default_payment_method: "pm_2000")
     Pay::Stripe::PaymentMethod.expects(:sync)
-    ::Stripe::SubscriptionService.any_instance.expects(:update).with(subscription.processor_id, {default_payment_method: ""}, {}).once
+    ::Stripe::SubscriptionService.any_instance.expects(:update).with(subscription.processor_id, has_entry(default_payment_method: ""), {}).once.returns(stub(default_payment_method: nil))
     Pay::Stripe::Subscription.any_instance.expects(:pay_open_invoices).once
     Pay::Stripe::Webhooks::CustomerUpdated.new.call(stripe_event("customer.updated"))
     assert_nil subscription.reload.payment_method_id
