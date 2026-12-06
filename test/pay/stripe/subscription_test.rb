@@ -452,6 +452,15 @@ class Pay::Stripe::SubscriptionTest < ActiveSupport::TestCase
     pay_subscription.pay_open_invoices
   end
 
+  test "stripe pay_open_invoices continues paying remaining open invoices when Stripe refuses one" do
+    pay_subscription = pay_subscriptions(:stripe)
+    open_invoices = ::Stripe::ListObject.construct_from(object: "list", has_more: false, data: [{id: "in_1000", object: "invoice"}, {id: "in_1001", object: "invoice"}])
+    ::Stripe::InvoiceService.any_instance.expects(:list).with({subscription: "sub_1", status: :open}, {}).returns(open_invoices)
+    ::Stripe::InvoiceService.any_instance.expects(:pay).with("in_1000", {off_session: true}, {}).raises(::Stripe::InvalidRequestError.new("Invoice is already paid", nil))
+    ::Stripe::InvoiceService.any_instance.expects(:pay).with("in_1001", {off_session: true}, {})
+    pay_subscription.pay_open_invoices
+  end
+
   test "stripe pay_open_invoices raises Pay::Stripe::Error on non-card Stripe errors" do
     pay_subscription = pay_subscriptions(:stripe)
     open_invoices = ::Stripe::ListObject.construct_from(object: "list", has_more: false, data: [{id: "in_1000", object: "invoice"}])

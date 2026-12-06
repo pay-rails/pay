@@ -14,8 +14,23 @@ module Pay
           end
 
           if (subscription_id = event.data.object.subscription)
-            Pay::Stripe::Subscription.sync(subscription_id, stripe_account: event.try(:account), customer: customer)
+            pay_subscription = Pay::Stripe::Subscription.sync(subscription_id, stripe_account: event.try(:account), customer: customer)
+            move_payment_method_to_customer(pay_subscription) if pay_subscription && Pay::Stripe.apply_payment_method_to_subscriptions
           end
+        end
+
+        # Stripe Checkout saves the payment method on the subscription. Make it the customer's default instead,
+        # so a new default later applies to the subscription too.
+        def move_payment_method_to_customer(pay_subscription)
+          subscription = pay_subscription.api_record
+          return if subscription.collection_method == "send_invoice"
+          payment_method_id = subscription.default_payment_method.try(:id) || subscription.default_payment_method
+          return unless payment_method_id.to_s.start_with?("pm_")
+
+          pay_subscription.customer.update_default_payment_method(payment_method_id)
+          pay_subscription.update_payment_method("")
+        rescue Pay::Error => e
+          Rails.logger.info "Moving the payment method of #{pay_subscription.processor_id} to its customer failed: #{e.message}"
         end
 
         # Associates the Stripe customer from the session with the record referenced by client_reference_id

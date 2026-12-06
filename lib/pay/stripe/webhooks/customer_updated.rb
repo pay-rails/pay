@@ -27,7 +27,7 @@ module Pay
           if (payment_method_id = stripe_customer.invoice_settings.default_payment_method)
             Pay::Stripe::PaymentMethod.sync(payment_method_id, stripe_account: event.try(:account), customer: pay_customer, default: true)
             if default_payment_method_changed?(event)
-              move_subscriptions_to_default_payment_method(pay_customer, payment_method_id) if Pay::Stripe.apply_payment_method_to_subscriptions
+              move_subscriptions_to_default_payment_method(pay_customer) if Pay::Stripe.apply_payment_method_to_subscriptions
               retry_open_invoices(pay_customer)
             end
           else
@@ -42,12 +42,12 @@ module Pay
           event.data.previous_attributes.to_hash[:invoice_settings]&.key?(:default_payment_method)
         end
 
-        # Moves subscriptions that have their own payment method onto the customer's new default.
+        # Clears the payment method set on each subscription so they all charge the customer's default.
         # Subscriptions paid by sending invoices aren't charged automatically, so they're left alone.
-        def move_subscriptions_to_default_payment_method(pay_customer, payment_method_id)
-          subscriptions = pay_customer.subscriptions.where.not(status: %w[canceled incomplete incomplete_expired]).where.not(payment_method_id: [nil, payment_method_id])
+        def move_subscriptions_to_default_payment_method(pay_customer)
+          subscriptions = pay_customer.subscriptions.where.not(status: %w[canceled incomplete incomplete_expired]).where.not(payment_method_id: nil)
           subscriptions.each do |subscription|
-            next if subscription.object&.dig("collection_method") == "send_invoice"
+            next if send_invoice?(subscription)
             subscription.update_payment_method("")
           rescue Pay::Error => e
             Rails.logger.info "Moving #{subscription.processor_id} to the default payment method failed: #{e.message}"
@@ -59,10 +59,15 @@ module Pay
         # Subscriptions with their own payment method don't use the customer's default, so they're skipped.
         def retry_open_invoices(pay_customer)
           pay_customer.subscriptions.where(status: :past_due, payment_method_id: nil).each do |subscription|
+            next if send_invoice?(subscription)
             subscription.pay_open_invoices
           rescue Pay::Error => e
             Rails.logger.info "Retrying open invoices for #{subscription.processor_id} failed: #{e.message}"
           end
+        end
+
+        def send_invoice?(subscription)
+          subscription.object&.dig("collection_method") == "send_invoice"
         end
       end
     end

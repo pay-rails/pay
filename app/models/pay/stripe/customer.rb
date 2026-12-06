@@ -101,6 +101,13 @@ module Pay
         raise Pay::Stripe::Error, e
       end
 
+      # Makes a payment method already attached to the customer their default for invoices
+      def update_default_payment_method(payment_method_id)
+        stripe_client.v1.customers.update(stripe_customer_id, {invoice_settings: {default_payment_method: payment_method_id}}, stripe_options)
+      rescue ::Stripe::StripeError => e
+        raise Pay::Stripe::Error, e
+      end
+
       # Save the Stripe::PaymentMethod to the database
       def save_payment_method(payment_method, default:)
         pay_payment_method = payment_methods.where(processor_id: payment_method.id).first_or_initialize

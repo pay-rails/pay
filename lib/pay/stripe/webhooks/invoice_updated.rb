@@ -18,6 +18,10 @@ module Pay
           # Return if we don't have a corresponding subscription
           return unless subscription
 
+          if Pay::Stripe.apply_payment_method_to_subscriptions && just_paid?(event)
+            make_payment_method_default(invoice, subscription.customer)
+          end
+
           # Grab the local latest_invoice from the subscription stripe_object
           # It may be an expanded object, a bare ID, or nil for a subscription that hasn't been invoiced yet
           latest_invoice = subscription.stripe_object.try(:latest_invoice)
@@ -28,6 +32,34 @@ module Pay
           if latest_invoice_id.to_s == invoice.id.to_s
             Pay::Stripe::Subscription.sync(subscription_id, stripe_account: event.try(:account), customer: subscription.customer)
           end
+        end
+
+        private
+
+        def just_paid?(event)
+          event.data.object.status == "paid" && event.data.try(:previous_attributes)&.to_hash&.key?(:status)
+        end
+
+        # A customer can pay an open invoice with a new card on Stripe's hosted invoice page. Stripe attaches it to
+        # the customer without making it their default. Make it the default, unless the customer's default is the
+        # newer card, as when this payment's webhook arrives after the customer changed their card.
+        def make_payment_method_default(invoice, pay_customer)
+          return if invoice.collection_method == "send_invoice"
+
+          client = Pay::Stripe.client(customer: pay_customer)
+          options = {stripe_account: pay_customer.stripe_account}.compact
+          payment_intent_id = client.v1.invoice_payments.list({invoice: invoice.id, status: :paid}, options).first&.payment&.payment_intent
+          return unless payment_intent_id
+
+          payment_method = client.v1.payment_intents.retrieve(payment_intent_id, {expand: ["payment_method"]}, options).payment_method
+          return unless payment_method.try(:customer) == pay_customer.processor_id
+
+          default = client.v1.customers.retrieve(pay_customer.processor_id, {expand: ["invoice_settings.default_payment_method"]}, options).invoice_settings.default_payment_method
+          return if default && default.created >= payment_method.created
+
+          pay_customer.update_default_payment_method(payment_method.id)
+        rescue ::Stripe::StripeError, Pay::Error => e
+          Rails.logger.info "Making the payment method of invoice #{invoice.id} the default failed: #{e.message}"
         end
       end
     end

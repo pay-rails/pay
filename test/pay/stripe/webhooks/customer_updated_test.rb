@@ -88,12 +88,22 @@ class Pay::Stripe::Webhooks::CustomerUpdatedTest < ActiveSupport::TestCase
     Pay::Stripe::Webhooks::CustomerUpdated.new.call(stripe_event("customer.updated"))
   end
 
-  test "leaves subscriptions already on the new default payment method" do
+  test "clears a subscription payment method that matches the new default" do
     Pay::Stripe.apply_payment_method_to_subscriptions = true
-    pay_subscriptions(:stripe).update!(payment_method_id: "pm_2000")
+    subscription = pay_subscriptions(:stripe)
+    subscription.update!(payment_method_id: "pm_2000")
     expect_stripe_customer_lookup(default_payment_method: "pm_2000")
     Pay::Stripe::PaymentMethod.expects(:sync)
-    ::Stripe::SubscriptionService.any_instance.expects(:update).never
+    ::Stripe::SubscriptionService.any_instance.expects(:update).with(subscription.processor_id, has_entry(default_payment_method: ""), {}).once.returns(stub(default_payment_method: nil))
+    Pay::Stripe::Webhooks::CustomerUpdated.new.call(stripe_event("customer.updated"))
+    assert_nil subscription.reload.payment_method_id
+  end
+
+  test "does not retry past due subscriptions paid by sending invoices" do
+    pay_subscriptions(:stripe).update!(status: :past_due, payment_method_id: nil, object: {"collection_method" => "send_invoice"})
+    expect_stripe_customer_lookup(default_payment_method: "pm_2000")
+    Pay::Stripe::PaymentMethod.expects(:sync)
+    Pay::Stripe::Subscription.any_instance.expects(:pay_open_invoices).never
     Pay::Stripe::Webhooks::CustomerUpdated.new.call(stripe_event("customer.updated"))
   end
 

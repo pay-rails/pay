@@ -54,10 +54,10 @@ module Pay
       attr_accessor :client_options
     end
 
-    # Set to true when customers have one payment method for all their subscriptions, like a billing page with a
-    # single "Update payment method" button. When a customer sets a new default payment method, their subscriptions
-    # stop using the one set on the subscription (Stripe Checkout sets one) and switch to the new default. The payment
-    # method a customer pays an invoice with, including on Stripe's hosted invoice page, is kept for the subscription.
+    # Set to true when customers have one payment method, their Stripe customer's default, for all their subscriptions,
+    # like a billing page with a single "Update payment method" button. Pay then moves the payment method Stripe Checkout
+    # saves on a subscription to the customer, makes a newer card used to pay an invoice the customer's default, and
+    # clears the payment method set on a customer's subscriptions whenever their default changes.
     #
     #   Pay::Stripe.apply_payment_method_to_subscriptions = true
     class << self
