@@ -37,7 +37,7 @@ module Pay
         private
 
         def just_paid?(event)
-          event.data.object.status == "paid" && event.data.try(:previous_attributes)&.to_hash&.key?(:status)
+          event.data.object.status == "paid" && event.data.previous_attributes.to_hash.key?(:status)
         end
 
         # A customer can pay an open invoice with a new card on Stripe's hosted invoice page. Stripe attaches it to
