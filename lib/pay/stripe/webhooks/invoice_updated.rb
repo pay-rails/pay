@@ -24,8 +24,8 @@ module Pay
           latest_invoice_id = latest_invoice.try(:id) || latest_invoice
 
           # Compare the local invoice id to the event invoice id and sync if they are the same
-          if latest_invoice_id.present? && latest_invoice_id.to_s == invoice.id.to_s
-            Pay::Stripe::Subscription.sync(subscription_id, stripe_account: event.try(:account), customer: subscription.customer)
+          if latest_invoice_id.to_s == invoice.id.to_s
+            subscription = Pay::Stripe::Subscription.sync(subscription_id, stripe_account: event.try(:account), customer: subscription.customer) || subscription
           end
 
           if Pay::Stripe.apply_payment_method_to_subscriptions && just_paid?(event) && invoice.collection_method != "send_invoice"
@@ -55,15 +55,19 @@ module Pay
           payment_method = client.v1.payment_intents.retrieve(payment_intent_id, {expand: ["payment_method"]}, options).payment_method
           return unless payment_method.try(:customer) == pay_customer.processor_id
 
-          unless payment_method.id == pay_customer.default_payment_method&.processor_id
-            default = pay_customer.api_record(expand: ["invoice_settings.default_payment_method"]).invoice_settings.default_payment_method
-            pay_customer.update_default_payment_method(payment_method.id) unless default && default.created >= payment_method.created
-          end
-
-          subscription.reload
+          make_default_unless_older(payment_method, pay_customer)
           subscription.update_payment_method("") if subscription.payment_method_id?
         rescue ::Stripe::StripeError, Pay::Error => e
-          Rails.logger.info "Making the payment method of invoice #{invoice.id} the default failed: #{e.message}"
+          Rails.logger.info "Keeping the payment method of invoice #{invoice.id} on the customer failed: #{e.message}"
+        end
+
+        def make_default_unless_older(payment_method, pay_customer)
+          return if payment_method.id == pay_customer.default_payment_method&.processor_id
+
+          default = pay_customer.api_record(expand: ["invoice_settings.default_payment_method"]).invoice_settings.default_payment_method
+          return if default && default.created >= payment_method.created
+
+          pay_customer.update_default_payment_method(payment_method.id)
         end
       end
     end
