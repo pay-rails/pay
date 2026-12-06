@@ -89,6 +89,15 @@ class Pay::Stripe::Webhooks::InvoiceUpdatedTest < ActiveSupport::TestCase
     Pay::Stripe::Webhooks::InvoiceUpdated.new.call(@event)
   end
 
+  test "skips looking up the customer when the invoice was paid with their default" do
+    Pay::Stripe.apply_payment_method_to_subscriptions = true
+    stub_paid_invoice(paid_with_created: 200, default_created: 100)
+    pay_payment_methods(:stripe).update!(processor_id: "pm_paid")
+    ::Stripe::CustomerService.any_instance.expects(:retrieve).never
+    ::Stripe::CustomerService.any_instance.expects(:update).never
+    Pay::Stripe::Webhooks::InvoiceUpdated.new.call(@event)
+  end
+
   test "ignores invoice updates that aren't the payment" do
     Pay::Stripe.apply_payment_method_to_subscriptions = true
     @event = paid_invoice_event(previous_attributes: {"metadata" => {}})

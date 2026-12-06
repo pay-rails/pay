@@ -53,8 +53,9 @@ module Pay
 
           payment_method = client.v1.payment_intents.retrieve(payment_intent_id, {expand: ["payment_method"]}, options).payment_method
           return unless payment_method.try(:customer) == pay_customer.processor_id
+          return if payment_method.id == pay_customer.default_payment_method&.processor_id
 
-          default = client.v1.customers.retrieve(pay_customer.processor_id, {expand: ["invoice_settings.default_payment_method"]}, options).invoice_settings.default_payment_method
+          default = pay_customer.api_record(expand: ["invoice_settings.default_payment_method"]).invoice_settings.default_payment_method
           return if default && default.created >= payment_method.created
 
           pay_customer.update_default_payment_method(payment_method.id)

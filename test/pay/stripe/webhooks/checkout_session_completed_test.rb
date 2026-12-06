@@ -90,7 +90,7 @@ class Pay::Stripe::Webhooks::CheckoutSessionCompletedTest < ActiveSupport::TestC
 
   test "moves the subscription's payment method to the customer when payment methods apply to subscriptions" do
     Pay::Stripe.apply_payment_method_to_subscriptions = true
-    pay_subscription = checkout_subscription(default_payment_method: {id: "pm_checkout", object: "payment_method"})
+    pay_subscription = checkout_subscription(payment_method_id: "pm_checkout")
     ::Stripe::CustomerService.any_instance.expects(:update).with(pay_subscription.customer.processor_id, {invoice_settings: {default_payment_method: "pm_checkout"}}, {}).once
     ::Stripe::SubscriptionService.any_instance.expects(:update).with(pay_subscription.processor_id, has_entry(default_payment_method: ""), {}).once.returns(stub(default_payment_method: nil))
     Pay::Stripe::Webhooks::CheckoutSessionCompleted.new.call(stripe_event("checkout.session.completed"))
@@ -98,14 +98,14 @@ class Pay::Stripe::Webhooks::CheckoutSessionCompletedTest < ActiveSupport::TestC
 
   test "leaves the customer alone when Checkout saved no payment method" do
     Pay::Stripe.apply_payment_method_to_subscriptions = true
-    checkout_subscription(default_payment_method: nil)
+    checkout_subscription(payment_method_id: nil)
     ::Stripe::CustomerService.any_instance.expects(:update).never
     ::Stripe::SubscriptionService.any_instance.expects(:update).never
     Pay::Stripe::Webhooks::CheckoutSessionCompleted.new.call(stripe_event("checkout.session.completed"))
   end
 
   test "keeps Checkout's payment method on the subscription by default" do
-    checkout_subscription(default_payment_method: {id: "pm_checkout", object: "payment_method"})
+    checkout_subscription(payment_method_id: "pm_checkout")
     ::Stripe::CustomerService.any_instance.expects(:update).never
     ::Stripe::SubscriptionService.any_instance.expects(:update).never
     Pay::Stripe::Webhooks::CheckoutSessionCompleted.new.call(stripe_event("checkout.session.completed"))
@@ -113,9 +113,9 @@ class Pay::Stripe::Webhooks::CheckoutSessionCompletedTest < ActiveSupport::TestC
 
   private
 
-  def checkout_subscription(default_payment_method:)
+  def checkout_subscription(payment_method_id:)
     pay_subscription = pay_subscriptions(:stripe)
-    pay_subscription.api_record = ::Stripe::Subscription.construct_from(id: pay_subscription.processor_id, collection_method: "charge_automatically", default_payment_method: default_payment_method)
+    pay_subscription.update!(payment_method_id: payment_method_id, object: {"collection_method" => "charge_automatically"})
     Pay::Stripe::Subscription.expects(:sync).returns(pay_subscription)
     pay_subscription
   end

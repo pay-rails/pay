@@ -145,6 +145,11 @@ module Pay
         api_record&.pending_setup_intent&.client_secret || api_record&.latest_invoice&.confirmation_secret&.client_secret
       end
 
+      # Subscriptions paid by sending invoices aren't charged automatically
+      def send_invoice?
+        object&.dig("collection_method") == "send_invoice"
+      end
+
       # Sets the default_payment_method on a subscription
       # Pass an empty string to unset
       def update_payment_method(id)

@@ -88,13 +88,7 @@ module Pay
       def add_payment_method(payment_method_id, default: false)
         payment_method = stripe_client.v1.payment_methods.attach(payment_method_id, {customer: stripe_customer_id}, stripe_options)
 
-        if default
-          stripe_client.v1.customers.update(stripe_customer_id, {
-            invoice_settings: {
-              default_payment_method: payment_method.id
-            }
-          }, stripe_options)
-        end
+        update_default_payment_method(payment_method.id) if default
 
         save_payment_method(payment_method, default: default)
       rescue ::Stripe::StripeError => e

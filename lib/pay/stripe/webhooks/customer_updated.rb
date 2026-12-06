@@ -47,7 +47,7 @@ module Pay
         def move_subscriptions_to_default_payment_method(pay_customer)
           subscriptions = pay_customer.subscriptions.where.not(status: %w[canceled incomplete incomplete_expired]).where.not(payment_method_id: nil)
           subscriptions.each do |subscription|
-            next if send_invoice?(subscription)
+            next if subscription.send_invoice?
             subscription.update_payment_method("")
           rescue Pay::Error => e
             Rails.logger.info "Moving #{subscription.processor_id} to the default payment method failed: #{e.message}"
@@ -59,15 +59,11 @@ module Pay
         # Subscriptions with their own payment method don't use the customer's default, so they're skipped.
         def retry_open_invoices(pay_customer)
           pay_customer.subscriptions.where(status: :past_due, payment_method_id: nil).each do |subscription|
-            next if send_invoice?(subscription)
+            next if subscription.send_invoice?
             subscription.pay_open_invoices
           rescue Pay::Error => e
             Rails.logger.info "Retrying open invoices for #{subscription.processor_id} failed: #{e.message}"
           end
-        end
-
-        def send_invoice?(subscription)
-          subscription.object&.dig("collection_method") == "send_invoice"
         end
       end
     end

@@ -22,12 +22,10 @@ module Pay
         # Stripe Checkout saves the payment method on the subscription. Make it the customer's default instead,
         # so a new default later applies to the subscription too.
         def move_payment_method_to_customer(pay_subscription)
-          subscription = pay_subscription.api_record
-          return if subscription.collection_method == "send_invoice"
-          payment_method_id = subscription.default_payment_method.try(:id) || subscription.default_payment_method
-          return unless payment_method_id.to_s.start_with?("pm_")
+          return if pay_subscription.send_invoice?
+          return unless pay_subscription.payment_method_id.to_s.start_with?("pm_")
 
-          pay_subscription.customer.update_default_payment_method(payment_method_id)
+          pay_subscription.customer.update_default_payment_method(pay_subscription.payment_method_id)
           pay_subscription.update_payment_method("")
         rescue Pay::Error => e
           Rails.logger.info "Moving the payment method of #{pay_subscription.processor_id} to its customer failed: #{e.message}"
