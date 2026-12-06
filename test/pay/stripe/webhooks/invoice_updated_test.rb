@@ -98,6 +98,18 @@ class Pay::Stripe::Webhooks::InvoiceUpdatedTest < ActiveSupport::TestCase
     assert_nil @local_subscription.reload.payment_method_id
   end
 
+  test "clears the payment method of the subscription it just synced" do
+    Pay::Stripe.apply_payment_method_to_subscriptions = true
+    stub_paid_invoice(paid_with_created: 100, default_created: 200)
+    @local_subscription.stubs(:stripe_object).returns(OpenStruct.new(latest_invoice: "in_paid"))
+    synced = Pay::Subscription.find(@local_subscription.id)
+    synced.update!(payment_method_id: "pm_old")
+    Pay::Stripe::Subscription.expects(:sync).with(@subscription_id, stripe_account: nil, customer: @local_subscription.customer).once.returns(synced)
+    ::Stripe::SubscriptionService.any_instance.expects(:update).with(@subscription_id, has_entry(default_payment_method: ""), {}).once.returns(stub(default_payment_method: nil))
+    Pay::Stripe::Webhooks::InvoiceUpdated.new.call(@event)
+    assert_nil synced.reload.payment_method_id
+  end
+
   test "leaves the subscription's payment method when the invoice was paid with a card the customer didn't keep" do
     Pay::Stripe.apply_payment_method_to_subscriptions = true
     stub_paid_invoice(paid_with_created: 200, default_created: 100, paid_with_customer: nil)
