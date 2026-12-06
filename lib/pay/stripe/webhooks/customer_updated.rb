@@ -27,7 +27,7 @@ module Pay
           if (payment_method_id = stripe_customer.invoice_settings.default_payment_method)
             Pay::Stripe::PaymentMethod.sync(payment_method_id, stripe_account: event.try(:account), customer: pay_customer, default: true)
             if default_payment_method_changed?(event)
-              use_customer_default_payment_method(pay_customer, payment_method_id) if Pay::Stripe.apply_payment_method_to_subscriptions
+              move_subscriptions_to_default_payment_method(pay_customer, payment_method_id) if Pay::Stripe.apply_payment_method_to_subscriptions
               retry_open_invoices(pay_customer)
             end
           else
@@ -44,7 +44,7 @@ module Pay
 
         # Moves subscriptions that have their own payment method onto the customer's new default.
         # Subscriptions paid by sending invoices aren't charged automatically, so they're left alone.
-        def use_customer_default_payment_method(pay_customer, payment_method_id)
+        def move_subscriptions_to_default_payment_method(pay_customer, payment_method_id)
           subscriptions = pay_customer.subscriptions.where.not(status: %w[canceled incomplete incomplete_expired]).where.not(payment_method_id: [nil, payment_method_id])
           subscriptions.each do |subscription|
             next if subscription.object&.dig("collection_method") == "send_invoice"

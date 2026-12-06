@@ -46,6 +46,7 @@ class Pay::Stripe::Webhooks::CustomerUpdatedTest < ActiveSupport::TestCase
     expect_stripe_customer_lookup(default_payment_method: "pm_2000")
     Pay::Stripe::PaymentMethod.expects(:sync)
     Pay::Stripe::Subscription.any_instance.expects(:pay_open_invoices).never
+    ::Stripe::SubscriptionService.any_instance.expects(:update).never
     Pay::Stripe::Webhooks::CustomerUpdated.new.call(stripe_event("customer.updated"))
   end
 
