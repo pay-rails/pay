@@ -75,7 +75,7 @@ Pay::Stripe.apply_payment_method_to_subscriptions = true
 Pay then keeps that payment method on the Stripe customer, as their default:
 
 * When Stripe Checkout creates a subscription with a payment method, Pay makes it the customer's default and removes it from the subscription.
-* When a customer pays an invoice with a card that's newer than their default, for example a new card on Stripe's hosted invoice page, Pay makes that card their default.
+* When a customer pays an invoice with a card that's newer than their default, for example a new card on Stripe's hosted invoice page, Pay makes that card their default. Any payment method the subscription still has of its own, as one saved before you turned this on, is cleared, so the next invoices charge the default.
 * When the customer's default changes, Pay clears any payment method set on their subscriptions, then retries past due invoices. Subscriptions paid by sending invoices are left alone.
 
 A customer with several subscriptions shares one payment method across all of them, so paying one past due invoice with a new card also retries the others. With Stripe Connect, the option applies to connected accounts' customers too.

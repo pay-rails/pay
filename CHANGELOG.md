@@ -3,7 +3,7 @@
 ### Unreleased
 
 * Add `Pay::Stripe.apply_payment_method_to_subscriptions` for apps where customers have one payment method, the Stripe customer's default, for all their subscriptions. See docs/stripe/1_overview.md
-* Stripe `customer.updated` webhooks no longer retry past due subscriptions paid by sending invoices, and `Pay::Stripe::Subscription#pay_open_invoices` moves on to the next open invoice when Stripe refuses to pay one
+* Stripe `customer.updated` webhooks no longer retry past due subscriptions paid by sending invoices
 
 ### 13.7.0
 

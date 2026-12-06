@@ -89,6 +89,24 @@ class Pay::Stripe::Webhooks::InvoiceUpdatedTest < ActiveSupport::TestCase
     Pay::Stripe::Webhooks::InvoiceUpdated.new.call(@event)
   end
 
+  test "clears the subscription's own payment method once the invoice is paid" do
+    Pay::Stripe.apply_payment_method_to_subscriptions = true
+    stub_paid_invoice(paid_with_created: 100, default_created: 200)
+    @local_subscription.update!(payment_method_id: "pm_old")
+    ::Stripe::SubscriptionService.any_instance.expects(:update).with(@subscription_id, has_entry(default_payment_method: ""), {}).once.returns(stub(default_payment_method: nil))
+    Pay::Stripe::Webhooks::InvoiceUpdated.new.call(@event)
+    assert_nil @local_subscription.reload.payment_method_id
+  end
+
+  test "leaves the subscription's payment method when the invoice was paid with a card the customer didn't keep" do
+    Pay::Stripe.apply_payment_method_to_subscriptions = true
+    stub_paid_invoice(paid_with_created: 200, default_created: 100, paid_with_customer: nil)
+    @local_subscription.update!(payment_method_id: "pm_old")
+    ::Stripe::CustomerService.any_instance.expects(:update).never
+    ::Stripe::SubscriptionService.any_instance.expects(:update).never
+    Pay::Stripe::Webhooks::InvoiceUpdated.new.call(@event)
+  end
+
   test "skips looking up the customer when the invoice was paid with their default" do
     Pay::Stripe.apply_payment_method_to_subscriptions = true
     stub_paid_invoice(paid_with_created: 200, default_created: 100)
@@ -116,13 +134,13 @@ class Pay::Stripe::Webhooks::InvoiceUpdatedTest < ActiveSupport::TestCase
 
   private
 
-  def stub_paid_invoice(paid_with_created:, default_created:)
+  def stub_paid_invoice(paid_with_created:, default_created:, paid_with_customer: @pay_customer.processor_id)
     @event = paid_invoice_event(previous_attributes: {"status" => "open"})
     @local_subscription.stubs(:stripe_object).returns(OpenStruct.new(latest_invoice: nil))
     Pay::Subscription.stubs(:find_by_processor_and_id).returns(@local_subscription)
-    ::Stripe::InvoicePaymentService.any_instance.stubs(:list).returns(::Stripe::ListObject.construct_from(object: "list", data: [{object: "invoice_payment", payment: {type: "payment_intent", payment_intent: "pi_paid"}}]))
-    ::Stripe::PaymentIntentService.any_instance.stubs(:retrieve).returns(::Stripe::PaymentIntent.construct_from(id: "pi_paid", payment_method: {id: "pm_paid", object: "payment_method", customer: @pay_customer.processor_id, created: paid_with_created}))
-    ::Stripe::CustomerService.any_instance.stubs(:retrieve).returns(::Stripe::Customer.construct_from(id: @pay_customer.processor_id, invoice_settings: {default_payment_method: {id: "pm_default", object: "payment_method", created: default_created}}))
+    ::Stripe::InvoicePaymentService.any_instance.stubs(:list).with({invoice: "in_paid", status: :paid}, {}).returns(::Stripe::ListObject.construct_from(object: "list", data: [{object: "invoice_payment", payment: {type: "payment_intent", payment_intent: "pi_paid"}}]))
+    ::Stripe::PaymentIntentService.any_instance.stubs(:retrieve).with("pi_paid", {expand: ["payment_method"]}, {}).returns(::Stripe::PaymentIntent.construct_from(id: "pi_paid", payment_method: {id: "pm_paid", object: "payment_method", customer: paid_with_customer, created: paid_with_created}))
+    ::Stripe::CustomerService.any_instance.stubs(:retrieve).with(@pay_customer.processor_id, {expand: ["invoice_settings.default_payment_method"]}, {}).returns(::Stripe::Customer.construct_from(id: @pay_customer.processor_id, invoice_settings: {default_payment_method: {id: "pm_default", object: "payment_method", created: default_created}}))
   end
 
   def paid_invoice_event(previous_attributes:)

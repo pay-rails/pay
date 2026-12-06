@@ -96,6 +96,14 @@ class Pay::Stripe::Webhooks::CheckoutSessionCompletedTest < ActiveSupport::TestC
     Pay::Stripe::Webhooks::CheckoutSessionCompleted.new.call(stripe_event("checkout.session.completed"))
   end
 
+  test "leaves subscriptions paid by sending invoices alone" do
+    Pay::Stripe.apply_payment_method_to_subscriptions = true
+    checkout_subscription(payment_method_id: "pm_checkout").update!(object: {"collection_method" => "send_invoice"})
+    ::Stripe::CustomerService.any_instance.expects(:update).never
+    ::Stripe::SubscriptionService.any_instance.expects(:update).never
+    Pay::Stripe::Webhooks::CheckoutSessionCompleted.new.call(stripe_event("checkout.session.completed"))
+  end
+
   test "leaves the customer alone when Checkout saved no payment method" do
     Pay::Stripe.apply_payment_method_to_subscriptions = true
     checkout_subscription(payment_method_id: nil)
