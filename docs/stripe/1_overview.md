@@ -63,6 +63,23 @@ For metered billing, this is helpful since invoices aren't issued until the cust
 
 For standard billing, the user pre-pays for a month. They can resume the `unpaid` subscription or start a new subscription without over/under charging them.
 
+When a customer sets a new default payment method, Pay retries the open invoices of their `past_due` subscriptions right away. Stripe charges a subscription's own payment method before the customer's default, though, and Stripe Checkout sets one on every subscription it creates with a payment method. Those subscriptions keep charging the old card.
+
+If your customers have one payment method for all their subscriptions, like a billing page with a single "Update payment method" button, turn on:
+
+```ruby
+# config/initializers/pay.rb
+Pay::Stripe.apply_payment_method_to_subscriptions = true
+```
+
+Pay then keeps that payment method on the Stripe customer, as their default:
+
+* When Stripe Checkout creates a subscription with a payment method, Pay makes it the customer's default and removes it from the subscription.
+* When a customer pays an invoice with a card saved to their Stripe customer, Pay makes that card their default if it's newer than the current one, for example a new card on Stripe's hosted invoice page. Any payment method the subscription still has of its own, as one saved before you turned this on, is cleared, so its next invoices charge the default.
+* When the customer's default changes, Pay clears any payment method set on their subscriptions, then retries past due invoices. Subscriptions paid by sending invoices are left alone.
+
+A customer with several subscriptions shares one payment method across all of them, so paying one past due invoice with a new card also retries the others. With Stripe Connect, the option applies to connected accounts' customers too.
+
 ## Stripe Terminal
 
 Collecting in-person payments with Stripe Terminal is also easy with Pay. You can use the `terminal_charge` method to create a charge with the `card_present` payment method type and manual capture to be used with Terminal.

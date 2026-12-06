@@ -176,7 +176,7 @@ module Pay
       model_parent_class, application_name, business_address, business_name, business_logo, support_email,
       automount_routes, routes_path, default_product_name, default_plan_name, enabled_processors,
       send_emails, emails, attach_invoice_to_receipt, @mailer, parent_mailer, mail_arguments, mail_to,
-      Stripe.model_names, Stripe.client_options, Currency.all, Webhooks.delegator, deprecator
+      Stripe.model_names, Stripe.client_options, Stripe.apply_payment_method_to_subscriptions, Currency.all, Webhooks.delegator, deprecator
     ]
   end
   private_class_method :share_callable_options, :share_customer_model_options, :shareable_configuration

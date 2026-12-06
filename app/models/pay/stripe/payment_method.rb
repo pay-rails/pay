@@ -62,12 +62,10 @@ module Pay
       def make_default!
         return if default?
 
-        stripe_client.v1.customers.update(customer.processor_id, {invoice_settings: {default_payment_method: processor_id}}, stripe_options)
+        customer.update_default_payment_method(processor_id)
 
         customer.payment_methods.update_all(default: false)
         update!(default: true)
-      rescue ::Stripe::StripeError => e
-        raise Pay::Stripe::Error, e
       end
 
       # Remove payment method

@@ -54,6 +54,14 @@ module Pay
       attr_accessor :client_options
     end
 
+    # Set to true when customers have one payment method, their Stripe customer's default, for all their subscriptions.
+    # See docs/stripe/1_overview.md
+    #
+    #   Pay::Stripe.apply_payment_method_to_subscriptions = true
+    class << self
+      attr_accessor :apply_payment_method_to_subscriptions
+    end
+
     # The Stripe::StripeClient for a Stripe API request. Building a client is cheap, so one is created per request
     # instead of being shared across threads and Ractors.
     #
