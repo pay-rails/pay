@@ -51,6 +51,7 @@ Want to add a new payment provider? Contributions are welcome.
   * [Fake Processor](docs/fake_processor/1_overview.md)
   * [Asaas (Community)](https://github.com/PedroAugustoRamalhoDuarte/pay-asaas)
   * [Square (Community)](https://github.com/Willardgmoore/pay-square)
+  * [Whop (Community)](https://github.com/whoptools/pay-whop)
 * **Marketplaces**
   * [Stripe Connect](docs/marketplaces/stripe_connect.md)
 * **Contributing**
