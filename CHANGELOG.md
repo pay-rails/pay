@@ -2,6 +2,8 @@
 
 ### Unreleased
 
+* Fix XSS through the `back` parameter on the Stripe payment confirmation page. The "Go back" link only follows a path or a same-host http(s) URL. GHSA-8v9f-f2hq-pm8f
+
 ### 13.8.0
 
 * Add `Pay::Stripe.apply_payment_method_to_subscriptions` for apps where customers have one payment method, the Stripe customer's default, for all their subscriptions. See docs/stripe/1_overview.md
