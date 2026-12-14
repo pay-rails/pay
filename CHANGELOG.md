@@ -2,7 +2,7 @@
 
 ### Unreleased
 
-* Fix XSS through the `back` parameter on the Stripe payment confirmation page. The "Go back" link only follows a path or a same-host http(s) URL. GHSA-8v9f-f2hq-pm8f
+* **Security:** Fix XSS through the `back` parameter on the Stripe payment confirmation page, present since 12.0.0. The "Go back" link only follows a path or a same-host http(s) URL (GHSA-8v9f-f2hq-pm8f)
 
 ### 13.8.0
 
