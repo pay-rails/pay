@@ -37,7 +37,8 @@ module Pay
         controller_name
       end
 
-      # The request body as a plain hash, for processors that sign the request rather than hand us an event object
+      # The request params as a plain hash, for processors that sign the params themselves (Paddle Classic).
+      # Processors that sign the raw body must parse request.raw_post instead, since params also holds the query string
       def verified_params
         params.except(:action, :controller).permit!.as_json
       end

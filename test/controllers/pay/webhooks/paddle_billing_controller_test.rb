@@ -11,7 +11,7 @@ class Pay::Webhooks::PaddleBillingControllerTest < EngineIntegrationTest
 
     assert_difference("Pay::Webhook.count") do
       assert_enqueued_with(job: Pay::Webhooks::ProcessJob) do
-        post webhooks_paddle_billing_path, params: json_fixture("paddle_billing/subscription.created")
+        post webhooks_paddle_billing_path, params: json_fixture("paddle_billing/subscription.created"), as: :json
         assert_response :success
       end
     end
@@ -38,6 +38,27 @@ class Pay::Webhooks::PaddleBillingControllerTest < EngineIntegrationTest
 
     post webhooks_paddle_billing_path, params: body, headers: {"Content-Type" => "application/json", "Paddle-Signature" => "ts=1;h1=#{h1}"}
     assert_response :success
+  end
+
+  test "reads the event from the signed body, not a query string sent alongside it" do
+    Pay::PaddleBilling.stubs(:signing_secret).returns("paddle_secret")
+    body = {event_type: "subscription.canceled"}.to_json
+    h1 = OpenSSL::HMAC.hexdigest("sha256", "paddle_secret", "1:#{body}")
+    forged = {event_type: "subscription.activated"}
+
+    post "#{webhooks_paddle_billing_path}?#{forged.to_query}", params: body, headers: {"Content-Type" => "text/plain", "Paddle-Signature" => "ts=1;h1=#{h1}"}
+    assert_response :success
+    assert_equal "subscription.canceled", Pay::Webhook.last.event_type
+  end
+
+  test "rejects a signature whose timestamp carries the start of the signed body" do
+    Pay::PaddleBilling.stubs(:signing_secret).returns("paddle_secret")
+    body = {event_id: "evt_1", event_type: "subscription.created"}.to_json
+    h1 = OpenSSL::HMAC.hexdigest("sha256", "paddle_secret", "1:#{body}")
+    prefix, rest = body.split(":", 2)
+
+    post webhooks_paddle_billing_path, params: rest, headers: {"Content-Type" => "text/plain", "Paddle-Signature" => "ts=1:#{prefix};h1=#{h1}"}
+    assert_response :bad_request
   end
 
   test "rejects a request signed with an empty key when no signing secret is configured" do
