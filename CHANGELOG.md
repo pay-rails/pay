@@ -2,6 +2,8 @@
 
 ### Unreleased
 
+### 13.8.1
+
 * **Security:** Fix XSS through the `back` parameter on the Stripe payment confirmation page, present since 12.0.0. The "Go back" link only follows a path or a same-host http(s) URL (GHSA-8v9f-f2hq-pm8f)
 * **Security:** Paddle Billing and Lemon Squeezy webhooks read the event from the signed request body. A signed body resent with a different event in the query string no longer processes that event, and Paddle Billing signatures need a numeric timestamp (GHSA-ff24-6758-c569). Webhook requests must send a JSON body, so app tests that stub `valid_signature?` and post a Hash need `as: :json`
 
