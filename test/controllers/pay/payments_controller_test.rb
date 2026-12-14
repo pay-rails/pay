@@ -49,6 +49,22 @@ class Pay::PaymentsControllerTest < EngineIntegrationTest
     assert_select "a[href=?]", "/"
   end
 
+  test "back link keeps a same-host https URL" do
+    ::Stripe::PaymentIntentService.any_instance.stubs(:retrieve).returns(fake_payment_intent)
+
+    get payment_path("pi_123", back: "https://www.example.com/billing?tab=invoices")
+
+    assert_select "a[href=?]", "https://www.example.com/billing?tab=invoices"
+  end
+
+  test "back link falls back to root for a javascript URL on the same host" do
+    ::Stripe::PaymentIntentService.any_instance.stubs(:retrieve).returns(fake_payment_intent)
+
+    get payment_path("pi_123", back: "javascript://www.example.com/%0aalert(1)")
+
+    assert_select "a[href=?]", "/"
+  end
+
   test "back link falls back to root for a malformed URL" do
     ::Stripe::PaymentIntentService.any_instance.stubs(:retrieve).returns(fake_payment_intent)
 
