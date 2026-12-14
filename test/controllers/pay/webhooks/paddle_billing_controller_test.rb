@@ -42,14 +42,13 @@ class Pay::Webhooks::PaddleBillingControllerTest < EngineIntegrationTest
 
   test "reads the event from the signed body, not a query string sent alongside it" do
     Pay::PaddleBilling.stubs(:signing_secret).returns("paddle_secret")
-    body = {event_type: "customer.updated"}.to_json
+    body = {event_type: "subscription.canceled"}.to_json
     h1 = OpenSSL::HMAC.hexdigest("sha256", "paddle_secret", "1:#{body}")
     forged = {event_type: "subscription.activated"}
 
-    assert_no_difference("Pay::Webhook.count") do
-      post "#{webhooks_paddle_billing_path}?#{forged.to_query}", params: body, headers: {"Content-Type" => "text/plain", "Paddle-Signature" => "ts=1;h1=#{h1}"}
-    end
+    post "#{webhooks_paddle_billing_path}?#{forged.to_query}", params: body, headers: {"Content-Type" => "text/plain", "Paddle-Signature" => "ts=1;h1=#{h1}"}
     assert_response :success
+    assert_equal "subscription.canceled", Pay::Webhook.last.event_type
   end
 
   test "rejects a signature whose timestamp carries the start of the signed body" do

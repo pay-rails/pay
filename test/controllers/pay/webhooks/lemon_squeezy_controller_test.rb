@@ -32,13 +32,12 @@ class Pay::Webhooks::LemonSqueezyControllerTest < EngineIntegrationTest
 
   test "reads the event from the signed body, not a query string sent alongside it" do
     Pay::LemonSqueezy.stubs(:signing_secret).returns("lemon_secret")
-    body = {meta: {event_name: "license_key_created"}}.to_json
+    body = {meta: {event_name: "subscription_updated"}}.to_json
     forged = {meta: {event_name: "subscription_created"}}
 
-    assert_no_difference("Pay::Webhook.count") do
-      post "#{webhooks_lemon_squeezy_path}?#{forged.to_query}", params: body, headers: {"Content-Type" => "text/plain", "X-Signature" => OpenSSL::HMAC.hexdigest("sha256", "lemon_secret", body)}
-    end
+    post "#{webhooks_lemon_squeezy_path}?#{forged.to_query}", params: body, headers: {"Content-Type" => "text/plain", "X-Signature" => OpenSSL::HMAC.hexdigest("sha256", "lemon_secret", body)}
     assert_response :success
+    assert_equal "subscription_updated", Pay::Webhook.last.event_type
   end
 
   test "rejects a request signed with an empty key when no signing secret is configured" do
