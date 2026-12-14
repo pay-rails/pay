@@ -52,6 +52,16 @@ class Pay::Webhooks::PaddleBillingControllerTest < EngineIntegrationTest
     assert_response :success
   end
 
+  test "rejects a signature whose timestamp carries the start of the signed body" do
+    Pay::PaddleBilling.stubs(:signing_secret).returns("paddle_secret")
+    body = {event_id: "evt_1", event_type: "subscription.created"}.to_json
+    h1 = OpenSSL::HMAC.hexdigest("sha256", "paddle_secret", "1:#{body}")
+    prefix, rest = body.split(":", 2)
+
+    post webhooks_paddle_billing_path, params: rest, headers: {"Content-Type" => "text/plain", "Paddle-Signature" => "ts=1:#{prefix};h1=#{h1}"}
+    assert_response :bad_request
+  end
+
   test "rejects a request signed with an empty key when no signing secret is configured" do
     Pay::PaddleBilling.stubs(:signing_secret).returns(nil)
     body = {event_type: "subscription.created"}.to_json

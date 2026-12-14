@@ -20,7 +20,8 @@ module Pay
 
         parts = signature.to_s.split(";").filter_map { |part| part.split("=", 2) if part.include?("=") }.to_h
         ts, h1 = parts.values_at("ts", "h1")
-        return false if ts.blank? || h1.blank?
+        # ts is a Unix timestamp. Anything else could move the "ts:body" split point and change which bytes are parsed
+        return false unless ts&.match?(/\A\d+\z/) && h1.present?
 
         hmac = OpenSSL::HMAC.hexdigest("sha256", secret, "#{ts}:#{request.raw_post}")
         ActiveSupport::SecurityUtils.secure_compare(hmac, h1)
