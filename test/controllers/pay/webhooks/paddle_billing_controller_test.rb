@@ -11,7 +11,7 @@ class Pay::Webhooks::PaddleBillingControllerTest < EngineIntegrationTest
 
     assert_difference("Pay::Webhook.count") do
       assert_enqueued_with(job: Pay::Webhooks::ProcessJob) do
-        post webhooks_paddle_billing_path, params: json_fixture("paddle_billing/subscription.created")
+        post webhooks_paddle_billing_path, params: json_fixture("paddle_billing/subscription.created"), as: :json
         assert_response :success
       end
     end
@@ -37,6 +37,18 @@ class Pay::Webhooks::PaddleBillingControllerTest < EngineIntegrationTest
     h1 = OpenSSL::HMAC.hexdigest("sha256", "paddle_secret", "1:#{body}")
 
     post webhooks_paddle_billing_path, params: body, headers: {"Content-Type" => "application/json", "Paddle-Signature" => "ts=1;h1=#{h1}"}
+    assert_response :success
+  end
+
+  test "reads the event from the signed body, not a query string sent alongside it" do
+    Pay::PaddleBilling.stubs(:signing_secret).returns("paddle_secret")
+    body = {event_type: "customer.updated", data: {id: "ctm_123"}}.to_json
+    h1 = OpenSSL::HMAC.hexdigest("sha256", "paddle_secret", "1:#{body}")
+    forged = {event_type: "subscription.activated", data: {id: "sub_forged"}}
+
+    assert_no_difference("Pay::Webhook.count") do
+      post "#{webhooks_paddle_billing_path}?#{forged.to_query}", params: body, headers: {"Content-Type" => "text/plain", "Paddle-Signature" => "ts=1;h1=#{h1}"}
+    end
     assert_response :success
   end
 

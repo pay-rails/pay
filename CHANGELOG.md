@@ -2,6 +2,8 @@
 
 ### Unreleased
 
+* Paddle Billing and Lemon Squeezy webhooks read the event from the signed request body. A signed body resent with a different event in the query string no longer processes that event. GHSA-ff24-6758-c569
+
 ### 13.8.0
 
 * Add `Pay::Stripe.apply_payment_method_to_subscriptions` for apps where customers have one payment method, the Stripe customer's default, for all their subscriptions. See docs/stripe/1_overview.md

@@ -5,7 +5,8 @@ module Pay
 
       def verified_event
         raise Pay::PaddleBilling::Error, "Unable to verify Paddle webhook signature" unless valid_signature?(request.headers["Paddle-Signature"])
-        verified_params
+        # Read the event from the bytes that were signed. params also holds the query string, which isn't signed
+        JSON.parse(request.raw_post)
       end
 
       def event_type(event)
