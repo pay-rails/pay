@@ -8,6 +8,7 @@
 * Stripe receipts now wait for capture and show the captured amount. Pay listens for `charge.captured` and also handles manual captures through `payment_intent.succeeded`.
 * Stripe and Braintree receipts can be retried when the mail queue rejects the delivery job.
 * Stripe `refund!` without an amount refunds the remaining balance after a partial capture or refund.
+* Stripe refund emails show each refund's amount and skip repeat notifications for the same refund.
 * Webhook endpoints now return HTTP 503 when Active Job reports that it couldn't enqueue the event, so the payment provider can retry delivery.
 * Stripe renewal reminders skip invoices without a scheduled payment attempt and ignore one-off or unpriced lines. If Stripe truncates the lines before the renewal price, Pay uses the subscription's saved price.
 

@@ -97,6 +97,8 @@ charge.refund!(5_00)
 
 For Stripe, calling `refund!` without an amount refunds the remaining balance. If you captured $11 and refunded $3, the next `refund!` refunds $8. For invoice payments, Pay looks up the current charge balance to set the credit note amount.
 
+Stripe refund emails use the amount of the individual refund. A custom mailer can read it in currency subunits from `params[:refund_amount]`. The charge's `amount_refunded` remains the cumulative total. Pay records the refund IDs it has queued for email on the charge so a replay of `charge.refunded` skips those notifications.
+
 Braintree only refunds transactions once they settle, usually in a nightly batch. Before then, `refund!` voids the transaction instead, which cancels the whole payment, so a partial refund of an unsettled Braintree transaction raises `Pay::Braintree::Error`.
 
 ### Paddle Billing Refunds
