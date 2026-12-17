@@ -147,7 +147,15 @@ module Pay
       end
 
       def sync!(**options)
-        super(**options.with_defaults(stripe_account: stripe_account, customer: customer))
+        synced = self.class.sync(processor_id, **options.with_defaults(stripe_account: stripe_account, customer: customer))
+        reload
+        @api_record = nil
+        if synced == self
+          # Webhook objects may only have IDs where payment helpers need expanded objects.
+          record = synced.api_record
+          @api_record = record unless record[:latest_invoice].is_a?(String) || record[:pending_setup_intent].is_a?(String)
+        end
+        self
       end
 
       def api_record(id: processor_id, **options)
