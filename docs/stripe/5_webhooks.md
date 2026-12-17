@@ -28,6 +28,7 @@ stripe listen --forward-to localhost:3000/pay/webhooks/stripe
 Pay requires the following webhooks to properly sync charges and subscriptions as they happen.
 
 ```ruby
+charge.captured
 charge.refunded
 charge.succeeded
 charge.updated

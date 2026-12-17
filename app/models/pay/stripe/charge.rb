@@ -27,7 +27,7 @@ module Pay
           payment_method = charge.payment_method_details.try(charge.payment_method_details.type)
           attrs = {
             object: charge.to_hash,
-            amount: charge.amount,
+            amount: charge.amount_captured.to_i.positive? ? charge.amount_captured : charge.amount,
             amount_refunded: charge.amount_refunded,
             application_fee_amount: charge.application_fee_amount,
             bank: payment_method.try(:bank_name) || payment_method.try(:bank), # eps, fpx, ideal, p24, acss_debit, etc
@@ -60,7 +60,13 @@ module Pay
 
           # Update or create the charge
           if (pay_charge = find_by(customer: pay_customer, processor_id: charge.id))
-            pay_charge.with_lock { pay_charge.update!(attrs) }
+            pay_charge.with_lock do
+              # An earlier request can finish syncing after a later capture.
+              next if pay_charge.object&.dig("amount_captured").to_i > charge.amount_captured.to_i
+              next if pay_charge.object&.dig("captured") && charge.captured == false
+
+              pay_charge.update!(attrs)
+            end
             pay_charge
           else
             create!(attrs.merge(customer: pay_customer, processor_id: charge.id))
@@ -86,9 +92,8 @@ module Pay
       # refund!(5_00)
       # refund!(5_00, refund_application_fee: true)
       def refund!(amount_to_refund = nil, **options)
-        amount_to_refund ||= amount
-
         if data["stripe_invoice"].present?
+          amount_to_refund ||= remaining_refundable_amount
           description = options.delete(:description) || I18n.t("pay.refund")
           lines = [{type: :custom_line_item, description: description, quantity: 1, unit_amount: amount_to_refund}]
           credit_note = credit_note!(
@@ -98,10 +103,9 @@ module Pay
           )
           refunded = credit_note.refunds.first.refund.charge.amount_refunded
         else
-          refund = stripe_client.v1.refunds.create(
-            options.merge(charge: processor_id, amount: amount_to_refund, expand: ["charge"]),
-            stripe_options
-          )
+          # Omitting amount lets Stripe refund the remaining balance in one request.
+          options[:amount] = amount_to_refund unless amount_to_refund.nil?
+          refund = stripe_client.v1.refunds.create(options.merge(charge: processor_id, expand: ["charge"]), stripe_options)
           refunded = refund.charge.amount_refunded
         end
         update!(amount_refunded: refunded)
@@ -127,13 +131,18 @@ module Pay
         raise Pay::Stripe::Error, "no payment_intent on charge" unless payment_intent.present?
         payment_intent_id = payment_intent.is_a?(::Stripe::PaymentIntent) ? payment_intent.id : payment_intent
         stripe_client.v1.payment_intents.capture(payment_intent_id, options, stripe_options)
-        self.class.sync(processor_id, stripe_account: stripe_account, customer: customer)
+        sync!
       rescue ::Stripe::StripeError => e
         raise Pay::Stripe::Error, e
       end
 
       def captured?
         amount_captured > 0
+      end
+
+      # An interim capture can have funds without being final, and a released hold can be final without funds.
+      def send_receipt_if_captured
+        send_receipt if object&.dig("captured") && object["amount_captured"].to_i.positive?
       end
 
       def stripe_invoice
@@ -152,6 +161,15 @@ module Pay
       end
 
       private
+
+      # Credit notes need an explicit amount even if a refund webhook is still on its way.
+      def remaining_refundable_amount
+        charge = stripe_client.v1.charges.retrieve(processor_id, {}, stripe_options)
+        remaining = charge.amount_captured - charge.amount_refunded
+        raise Pay::Stripe::Error, "No captured amount left to refund" unless remaining.positive?
+
+        remaining
+      end
 
       def stripe_client
         Pay::Stripe.client(customer: customer)
