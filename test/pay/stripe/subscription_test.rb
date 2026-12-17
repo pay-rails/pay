@@ -516,6 +516,51 @@ class Pay::Stripe::SubscriptionTest < ActiveSupport::TestCase
     assert_equal "acct_123", pay_subscription.stripe_account
   end
 
+  test "stripe retry_failed_payment uses the new invoice after sync!" do
+    subscription = pay_subscriptions(:stripe)
+    subscription.api_record = fake_stripe_subscription(id: "sub_1", latest_invoice: fake_stripe_open_invoice(payment_intent: "pi_old"))
+    updated = fake_stripe_subscription(id: "sub_1", status: "past_due", latest_invoice: fake_stripe_open_invoice(payment_intent: "pi_new"))
+    ::Stripe::SubscriptionService.any_instance.expects(:retrieve).once.returns(updated)
+    ::Stripe::PaymentIntentService.any_instance.expects(:retrieve).with("pi_new", {}, {}).returns(::Stripe::PaymentIntent.construct_from(status: "requires_confirmation"))
+    ::Stripe::PaymentIntentService.any_instance.expects(:confirm).with("pi_new", {}, {}).returns(::Stripe::PaymentIntent.construct_from(status: "succeeded"))
+
+    assert_same subscription, subscription.sync!
+    assert_equal "past_due", subscription.status
+    subscription.retry_failed_payment
+  end
+
+  test "stripe sync! uses the supplied subscription for the latest payment" do
+    subscription = pay_subscriptions(:stripe)
+    subscription.api_record = fake_stripe_subscription(id: "sub_1", latest_invoice: fake_stripe_open_invoice(payment_intent: "pi_old"))
+    ::Stripe::SubscriptionService.any_instance.expects(:retrieve).never
+    ::Stripe::PaymentIntentService.any_instance.expects(:retrieve).never
+
+    subscription.sync!(object: fake_stripe_subscription(id: "sub_1", latest_invoice: nil))
+
+    assert_nil subscription.latest_payment
+  end
+
+  test "stripe sync! with an unexpanded invoice fetches the details on the next payment lookup" do
+    subscription = pay_subscriptions(:stripe)
+    subscription.sync!(object: fake_stripe_subscription(id: "sub_1", latest_invoice: "in_1000"))
+
+    expanded = fake_stripe_subscription(id: "sub_1", latest_invoice: fake_stripe_open_invoice(payment_intent: "pi_new"))
+    ::Stripe::SubscriptionService.any_instance.expects(:retrieve).with("sub_1", has_key(:expand), {}).returns(expanded)
+    intent = ::Stripe::PaymentIntent.construct_from(id: "pi_new")
+    ::Stripe::PaymentIntentService.any_instance.expects(:retrieve).with("pi_new", {}, {}).returns(intent)
+
+    assert_equal intent, subscription.latest_payment
+  end
+
+  test "stripe sync! with an unexpanded setup intent refreshes the client secret" do
+    subscription = pay_subscriptions(:stripe)
+    subscription.sync!(object: fake_stripe_subscription(id: "sub_1", pending_setup_intent: "seti_1", latest_invoice: nil))
+    expanded = fake_stripe_subscription(id: "sub_1", pending_setup_intent: {id: "seti_1", client_secret: "updated"})
+    ::Stripe::SubscriptionService.any_instance.expects(:retrieve).returns(expanded)
+
+    assert_equal "updated", subscription.client_secret
+  end
+
   test "stripe sync! defaults to the subscription's stripe_account" do
     pay_subscription = pay_subscriptions(:stripe)
     pay_subscription.update!(stripe_account: "acct_123")
