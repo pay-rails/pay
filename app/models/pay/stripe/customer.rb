@@ -6,7 +6,7 @@ module Pay
       has_many :charges, dependent: :destroy, class_name: "Pay::Stripe::Charge"
       has_many :subscriptions, dependent: :destroy, class_name: "Pay::Stripe::Subscription"
       has_many :payment_methods, dependent: :destroy, class_name: "Pay::Stripe::PaymentMethod"
-      has_one :default_payment_method, -> { where(default: true) }, class_name: "Pay::Stripe::PaymentMethod"
+      has_one :default_payment_method, -> { where(default: true) }, class_name: "Pay::Stripe::PaymentMethod", inverse_of: :customer
 
       # Returns a hash of attributes for the Stripe::Customer object
       def api_record_attributes
@@ -48,7 +48,10 @@ module Pay
 
       # Charges an amount to the customer's default payment method
       def charge(amount, options = {})
-        args = {confirm: true, payment_method: default_payment_method&.processor_id}.merge(options)
+        args = {confirm: true}.merge(options)
+        unless args.key?(:payment_method) || args.key?("payment_method")
+          args[:payment_method] = reload_default_payment_method&.processor_id
+        end
         args[:expand] = Array(args.delete("expand") || args[:expand]) | Pay::Stripe::Charge::PAYMENT_INTENT_EXPAND
         payment_intent = create_payment_intent(amount, args)
 
@@ -110,18 +113,18 @@ module Pay
       end
 
       # Save the Stripe::PaymentMethod to the database
-      def save_payment_method(payment_method, default:)
-        pay_payment_method = payment_methods.where(processor_id: payment_method.id).first_or_initialize
+      def save_payment_method(payment_method, default:, stripe_account: self.stripe_account)
+        pay_payment_method = Pay::Stripe::PaymentMethod.find_or_initialize_by(customer: self, processor_id: payment_method.id)
+        attributes = Pay::Stripe::PaymentMethod.extract_attributes(payment_method).merge(default: default, stripe_account: stripe_account)
 
-        attributes = Pay::Stripe::PaymentMethod.extract_attributes(payment_method).merge(default: default)
-
-        # Ignore the payment method if it's already in the database
-        payment_methods.where.not(id: pay_payment_method.id).update_all(default: false) if default
-        pay_payment_method.update!(attributes)
-
-        # Reload the Rails association
-        reload_default_payment_method
-
+        transaction(requires_new: true) do
+          if default
+            payment_methods.where(default: true).where.not(id: pay_payment_method.id).update_all(default: false)
+            pay_payment_method.default_will_change!
+          end
+          pay_payment_method.update!(attributes)
+        end
+        reset_default_payment_method
         pay_payment_method
       end
 

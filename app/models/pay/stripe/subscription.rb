@@ -376,7 +376,7 @@ module Pay
         payment_intent = stripe_client.v1.payment_intents.retrieve(payment_intent_id, {}, stripe_options)
 
         payment_intent = if payment_intent.status == "requires_payment_method"
-          payment_method = customer.default_payment_method
+          payment_method = customer.reload_default_payment_method
           raise Pay::Stripe::Error, "no default payment method to retry the payment with" if payment_method.nil?
 
           stripe_client.v1.payment_intents.confirm(payment_intent_id, {payment_method: payment_method.processor_id}, stripe_options)

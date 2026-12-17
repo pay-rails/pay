@@ -32,12 +32,7 @@ module Pay
 
           default = (id == pay_customer.api_record.invoice_settings&.default_payment_method) if default.nil?
 
-          attributes = extract_attributes(payment_method).merge(default: default, stripe_account: stripe_account)
-
-          where(customer: pay_customer).update_all(default: false) if default
-          pay_payment_method = where(customer: pay_customer, processor_id: payment_method.id).first_or_initialize
-          pay_payment_method.update!(attributes)
-          pay_payment_method
+          pay_customer.save_payment_method(payment_method, default: default, stripe_account: stripe_account)
         end
       rescue ::Stripe::StripeError => e
         raise Pay::Stripe::Error, e
@@ -60,12 +55,18 @@ module Pay
 
       # Sets payment method as default
       def make_default!
-        return if default?
+        # A different card may have become the default since we loaded this one.
+        return if default? && customer.payment_methods.exists?(id: id, default: true)
 
         customer.update_default_payment_method(processor_id)
 
-        customer.payment_methods.update_all(default: false)
-        update!(default: true)
+        transaction do
+          customer.payment_methods.where(default: true).update_all(default: false)
+          default_will_change! if default?
+          update!(default: true)
+        end
+        customer.reset_default_payment_method
+        true
       end
 
       # Remove payment method

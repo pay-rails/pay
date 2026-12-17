@@ -63,6 +63,66 @@ class Pay::Stripe::PaymentMethodTest < ActiveSupport::TestCase
     assert pm2.default?, "New payment method should be default"
   end
 
+  test "make_default! switches the customer's cached default and can switch back" do
+    original = @pay_customer.default_payment_method
+    replacement = @pay_customer.payment_methods.create!(processor_id: "pm_new", payment_method_type: "card")
+    ::Stripe::CustomerService.any_instance.expects(:update).twice
+
+    replacement.make_default!
+    assert_equal replacement, @pay_customer.default_payment_method
+
+    original.make_default!
+    assert_equal original, @pay_customer.default_payment_method
+  end
+
+  test "sync refreshes a cached default when removing or setting it" do
+    original = @pay_customer.default_payment_method
+    Pay::Stripe::PaymentMethod.sync(original.processor_id, object: fake_stripe_payment_method(id: original.processor_id), customer: @pay_customer, default: false)
+    assert_nil @pay_customer.default_payment_method
+
+    replacement = Pay::Stripe::PaymentMethod.sync("pm_123", object: fake_stripe_payment_method, customer: @pay_customer, default: true)
+    assert_equal replacement, @pay_customer.default_payment_method
+  end
+
+  test "sync sets exactly one default if the previous default changed after lookup" do
+    original = @pay_customer.default_payment_method
+    @pay_customer.payment_methods.update_all(default: false)
+    @pay_customer.payment_methods.create!(processor_id: "pm_new", payment_method_type: "card", default: true)
+    Pay::Stripe::PaymentMethod.stubs(:find_or_initialize_by).returns(original)
+
+    Pay::Stripe::PaymentMethod.sync(original.processor_id, object: fake_stripe_payment_method(id: original.processor_id), customer: @pay_customer, default: true)
+
+    assert_equal [original.id], @pay_customer.payment_methods.where(default: true).pluck(:id)
+  end
+
+  test "a retried payment method insert does not leave a duplicate for the customer to autosave" do
+    @pay_customer.payment_methods.load
+    attempts = 0
+    fail_once = -> { raise ActiveRecord::RecordNotUnique if (attempts += 1) == 1 }
+    Pay::Stripe::PaymentMethod.before_create(fail_once)
+
+    method = Pay::Stripe::PaymentMethod.sync("pm_123", object: fake_stripe_payment_method, customer: @pay_customer, default: true)
+    @pay_customer.update!(stripe_account: "acct_123")
+    assert_equal method, @pay_customer.default_payment_method
+  ensure
+    Pay::Stripe::PaymentMethod.skip_callback(:create, :before, fail_once)
+  end
+
+  test "charge uses the current default after another instance changes it" do
+    assert_equal "pm_1000", @pay_customer.default_payment_method.processor_id
+    Pay::Stripe::PaymentMethod.sync("pm_123", object: fake_stripe_payment_method, default: true)
+
+    intent = ::Stripe::PaymentIntent.construct_from(id: "pi_123", status: "succeeded", latest_charge: fake_stripe_charge(payment_intent: nil))
+    ::Stripe::PaymentIntentService.any_instance.expects(:create).with(has_entry(payment_method: "pm_123"), {}).returns(intent)
+    @pay_customer.charge(19_00)
+  end
+
+  test "charge respects an explicitly selected payment method" do
+    intent = ::Stripe::PaymentIntent.construct_from(id: "pi_123", status: "succeeded", latest_charge: fake_stripe_charge(payment_intent: nil))
+    ::Stripe::PaymentIntentService.any_instance.expects(:create).with(has_entry(payment_method: "pm_selected"), {}).returns(intent)
+    @pay_customer.charge(19_00, payment_method: "pm_selected")
+  end
+
   test "make_default! returns early if already default" do
     pm = @pay_customer.payment_methods.create!(
       processor_id: "pm_123",

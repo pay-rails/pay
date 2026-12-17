@@ -526,6 +526,7 @@ class Pay::Stripe::SubscriptionTest < ActiveSupport::TestCase
 
   test "stripe retry_failed_payment raises a clear error without a default payment method" do
     pay_subscription = pay_subscriptions(:stripe)
+    assert_not_nil pay_subscription.customer.default_payment_method
     pay_subscription.customer.payment_methods.update_all(default: false)
     ::Stripe::PaymentIntentService.any_instance.stubs(:retrieve).returns(::Stripe::PaymentIntent.construct_from(id: "pi_1000", object: "payment_intent", status: "requires_payment_method"))
     ::Stripe::PaymentIntentService.any_instance.expects(:confirm).never
