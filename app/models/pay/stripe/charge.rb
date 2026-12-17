@@ -4,6 +4,7 @@ module Pay
       extend Pay::Sync
 
       EXPAND = Pay.make_shareable(["balance_transaction", "payment_intent", "refunds.data.balance_transaction"])
+      PAYMENT_INTENT_EXPAND = Pay.make_shareable(EXPAND.map { |option| "latest_charge.#{option}" })
 
       delegate :amount_captured, :payment_intent, to: :stripe_object, allow_nil: true
 
