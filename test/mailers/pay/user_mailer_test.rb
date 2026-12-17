@@ -47,9 +47,27 @@ class Pay::UserMailerTest < ActionMailer::TestCase
     assert_equal [@charge.receipt_filename], email.attachments.map(&:filename)
   end
 
+  class CustomRefundMailer < Pay::UserMailer
+    self.mailer_name = "pay/user_mailer"
+
+    def refund
+      mail mail_arguments
+    end
+  end
+
+  test "custom refund actions can render the inherited templates with an individual amount" do
+    @charge.update!(amount_refunded: 800)
+    email = CustomRefundMailer.with(pay_customer: @pay_customer, pay_charge: @charge, refund_amount: 300).refund
+    expected = Pay::Currency.format(300, currency: @charge.currency)
+    assert_includes email.text_part.decoded, "Amount: #{expected}"
+    assert_includes email.html_part.decoded, "Amount: #{expected}"
+  end
+
   test "refund" do
+    @charge.update!(amount_refunded: 500)
     email = Pay::UserMailer.with(pay_customer: @pay_customer, pay_charge: @charge).refund
 
+    assert_includes email.text_part.decoded, "Amount: #{@charge.amount_refunded_with_currency}"
     assert_equal [@user.email], email.to
     assert_equal I18n.t("pay.user_mailer.refund.subject", application: Pay.application_name), email.subject
   end

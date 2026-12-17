@@ -37,6 +37,14 @@ module Pay
 
     private
 
+    def refund_amount_with_currency
+      charge = params[:pay_charge]
+      return charge.amount_refunded_with_currency unless params[:refund_amount]
+
+      Pay::Currency.format(params[:refund_amount], currency: charge.currency)
+    end
+    helper_method :refund_amount_with_currency
+
     def mail_arguments
       instance_exec(&Pay.mail_arguments)
     end

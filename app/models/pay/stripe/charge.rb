@@ -10,6 +10,7 @@ module Pay
 
       store_accessor :data, :stripe_invoice
       store_accessor :data, :stripe_receipt_url
+      store_accessor :data, :stripe_refund_email_ids
 
       def self.sync_payment_intent(id, stripe_account: nil, customer: nil)
         payment_intent = Pay::Stripe.client(customer: customer).v1.payment_intents.retrieve(id, {}, {stripe_account: stripe_account}.compact)
@@ -143,6 +144,21 @@ module Pay
       # An interim capture can have funds without being final, and a released hold can be final without funds.
       def send_receipt_if_captured
         send_receipt if object&.dig("captured") && object["amount_captured"].to_i.positive?
+      end
+
+      def send_refund_email(refund)
+        claimed = with_lock do
+          ids = Array(stripe_refund_email_ids)
+          update!(stripe_refund_email_ids: ids + [refund.id]) unless ids.include?(refund.id)
+        end
+        return unless claimed
+
+        job = Pay.mailer.with(pay_customer: customer, pay_charge: self, refund_amount: refund.amount).refund.deliver_later
+        raise ActiveJob::EnqueueError, "Failed to enqueue refund email for charge #{id}" unless job
+        job
+      rescue
+        with_lock { update!(stripe_refund_email_ids: Array(stripe_refund_email_ids) - [refund.id]) } if claimed
+        raise
       end
 
       def stripe_invoice
