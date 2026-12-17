@@ -364,8 +364,8 @@ module Pay
 
         sync!(object: @api_record)
 
-        # Validate that swap was successful and handle SCA if needed
-        validate_latest_payment
+        # Sync already fetched the PaymentIntent for paid invoices. Open invoices may still need SCA.
+        validate_latest_payment unless api_record.latest_invoice&.status == "paid"
 
         self
       rescue ::Stripe::StripeError => e

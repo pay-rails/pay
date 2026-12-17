@@ -695,6 +695,22 @@ class Pay::Stripe::SubscriptionTest < ActiveSupport::TestCase
     pay_subscription.swap("price_new", expand: ["customer"])
   end
 
+  test "stripe swap retrieves a paid invoice's PaymentIntent only once" do
+    subscription = pay_subscriptions(:stripe)
+    subscription.update!(object: fake_stripe_subscription(id: "sub_1").to_hash)
+    invoice = fake_stripe_open_invoice(payment_intent: "pi_paid")
+    invoice.status = "paid"
+    invoice.payments.first.status = "paid"
+    ::Stripe::SubscriptionService.any_instance.expects(:update).returns(fake_stripe_subscription(id: "sub_1", latest_invoice: invoice))
+    intent = ::Stripe::PaymentIntent.construct_from(id: "pi_paid", status: "succeeded", latest_charge: "ch_paid")
+    ::Stripe::PaymentIntentService.any_instance.expects(:retrieve).with("pi_paid", {}, {}).once.returns(intent)
+    ::Stripe::ChargeService.any_instance.expects(:retrieve).returns(fake_stripe_charge(id: "ch_paid", payment_intent: nil))
+
+    subscription.swap("price_new")
+
+    assert @pay_customer.charges.exists?(processor_id: "ch_paid")
+  end
+
   test "stripe swap syncs local record before raising Pay::ActionRequired" do
     pay_subscription = pay_subscriptions(:stripe)
     pay_subscription.update!(object: fake_stripe_subscription(id: "sub_1").to_hash)
