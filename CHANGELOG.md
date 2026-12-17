@@ -5,6 +5,7 @@
 * Stripe subscription `sync!` refreshes the cached Stripe subscription so payment retries use the latest invoice.
 * Concurrent Stripe payment method changes no longer leave multiple defaults in Pay. Selecting a default also clears any existing duplicates.
 * Stripe receipts now wait for capture and show the captured amount. Pay listens for `charge.captured` and also handles manual captures through `payment_intent.succeeded`.
+* Stripe and Braintree receipts can be retried when the mail queue rejects the delivery job.
 * Stripe `refund!` without an amount refunds the remaining balance after a partial capture or refund.
 * Webhook endpoints now return HTTP 503 when Active Job reports that it couldn't enqueue the event, so the payment provider can retry delivery.
 

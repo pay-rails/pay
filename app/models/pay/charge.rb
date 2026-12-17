@@ -60,7 +60,14 @@ module Pay
       return unless Pay.send_email?(:receipt, self)
 
       claimed = with_lock { receipt_sent_at.nil? && update!(receipt_sent_at: Time.current) }
-      Pay.mailer.with(pay_customer: customer, pay_charge: self).receipt.deliver_later if claimed
+      return unless claimed
+
+      job = Pay.mailer.with(pay_customer: customer, pay_charge: self).receipt.deliver_later
+      raise ActiveJob::EnqueueError, "Failed to enqueue receipt for charge #{id}" unless job
+      job
+    rescue
+      with_lock { update!(receipt_sent_at: nil) } if claimed
+      raise
     end
 
     def refunded?

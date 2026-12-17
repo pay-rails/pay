@@ -5,6 +5,30 @@ class Pay::ChargeTest < ActiveSupport::TestCase
     assert_equal users(:stripe), pay_charges(:stripe).owner
   end
 
+  test "a rejected receipt enqueue allows one successful retry" do
+    charge = pay_charges(:stripe)
+    adapter = Pay.mailer.delivery_job.queue_adapter
+    adapter.expects(:enqueue).raises(ActiveJob::EnqueueError.new("Unavailable"))
+
+    assert_raises(ActiveJob::EnqueueError) { charge.send_receipt }
+    assert_nil charge.reload.receipt_sent_at
+
+    adapter.unstub(:enqueue)
+    assert_enqueued_emails 1 do
+      2.times { charge.send_receipt }
+    end
+    assert_not_nil charge.reload.receipt_sent_at
+  end
+
+  test "a queue exception releases the receipt and propagates the original error" do
+    charge = pay_charges(:braintree)
+    Pay.mailer.delivery_job.queue_adapter.expects(:enqueue).raises(IOError.new("Queue unavailable"))
+
+    error = assert_raises(IOError) { charge.send_receipt }
+    assert_equal "Queue unavailable", error.message
+    assert_nil charge.reload.receipt_sent_at
+  end
+
   test "processor predicates" do
     assert pay_customers(:stripe).charges.new.stripe?
     refute pay_customers(:braintree).charges.new.stripe?
