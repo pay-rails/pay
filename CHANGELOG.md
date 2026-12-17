@@ -2,6 +2,7 @@
 
 ### Unreleased
 
+* Stripe Checkout waits for a paid one-time session before syncing its charge. Pending and failed `charge.updated` events no longer create purchases.
 * Stripe subscription `sync!` refreshes the cached Stripe subscription so payment retries use the latest invoice.
 * Concurrent Stripe payment method changes no longer leave multiple defaults in Pay. Selecting a default also clears any existing duplicates.
 * Stripe receipts now wait for capture and show the captured amount. Pay listens for `charge.captured` and also handles manual captures through `payment_intent.succeeded`.

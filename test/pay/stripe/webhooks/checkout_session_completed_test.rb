@@ -22,6 +22,40 @@ class Pay::Stripe::Webhooks::CheckoutSessionCompletedTest < ActiveSupport::TestC
     end
   end
 
+  test "delayed Checkout only records the charge on payment success, even on replay" do
+    session = {"mode" => "payment", "customer" => "cus_1234", "payment_intent" => "pi_delayed", "subscription" => nil}
+    pending = stripe_event("checkout.session.completed", account: "acct_1", overrides: {"object" => session.merge("payment_status" => "unpaid")})
+    paid = stripe_event("checkout.session.completed", account: "acct_1", overrides: {"object" => session.merge("payment_status" => "paid")})
+
+    assert_no_difference "Pay::Charge.count" do
+      Pay::Webhooks.instrument(type: "stripe.checkout.session.completed", event: pending)
+    end
+
+    intent = ::Stripe::PaymentIntent.construct_from(id: "pi_delayed", latest_charge: "ch_delayed")
+    ::Stripe::PaymentIntentService.any_instance.expects(:retrieve).with("pi_delayed", {}, {stripe_account: "acct_1"}).twice.returns(intent)
+    ::Stripe::ChargeService.any_instance.expects(:retrieve).with("ch_delayed", has_key(:expand), {stripe_account: "acct_1"}).twice.returns(fake_stripe_charge(id: "ch_delayed", payment_intent: nil))
+    assert_difference "Pay::Charge.count", 1 do
+      2.times { Pay::Webhooks.instrument(type: "stripe.checkout.session.async_payment_succeeded", event: paid) }
+    end
+    assert_equal "acct_1", pay_customers(:stripe).charges.find_by!(processor_id: "ch_delayed").stripe_account
+  end
+
+  test "an unpaid session links the owner so a later capture can record the purchase" do
+    reference = Pay::Stripe.to_client_reference_id(users(:none))
+    session = {"client_reference_id" => reference, "mode" => "payment", "payment_status" => "unpaid",
+               "customer" => "cus_manual", "payment_intent" => "pi_manual", "subscription" => nil}
+    event = stripe_event("checkout.session.completed", overrides: {"object" => session})
+
+    assert_no_difference "Pay::Charge.count" do
+      Pay::Stripe::Webhooks::CheckoutSessionCompleted.new.call(event)
+    end
+
+    captured = fake_stripe_charge(id: "ch_manual", customer: "cus_manual", payment_intent: nil, captured: true)
+    ::Stripe::ChargeService.any_instance.expects(:retrieve).returns(captured)
+    Pay::Webhooks.instrument(type: "stripe.charge.captured", event: ::Stripe::Event.construct_from(data: {object: captured}))
+    assert_equal users(:none), Pay::Stripe::Charge.find_by!(processor_id: "ch_manual").owner
+  end
+
   test "checkout session completed syncs latest charge" do
     event = stripe_event("checkout.session.completed", overrides: {"object" => {"payment_intent" => "pi_1234", "latest_charge" => "ch_1234", "subscription" => nil}})
     ::Stripe::PaymentIntentService.any_instance.expects(:retrieve).returns(::Stripe::PaymentIntent.construct_from(id: "pi_1234", latest_charge: ::Stripe::Charge.construct_from(id: "ch_1234")))

@@ -144,6 +144,23 @@ class Pay::Stripe::ProcessorTest < ActiveSupport::TestCase
     assert_kind_of ::Stripe::APIConnectionError, error.cause
   end
 
+  test "payment Checkout returns wait for payment before syncing the charge" do
+    intent = {id: "pi_checkout", object: "payment_intent", latest_charge: {id: "ch_checkout", object: "charge"}}
+    sessions = %w[unpaid paid].map do |status|
+      ::Stripe::Checkout::Session.construct_from(mode: "payment", payment_status: status, customer: "cus_1234", payment_intent: intent)
+    end
+    ::Stripe::Checkout::SessionService.any_instance.expects(:retrieve).twice.returns(*sessions)
+
+    assert_no_difference "Pay::Charge.count" do
+      assert_nil Pay.sync(session_id: "cs_1")
+    end
+
+    ::Stripe::ChargeService.any_instance.expects(:retrieve).with("ch_checkout", has_key(:expand), {}).returns(fake_stripe_charge(id: "ch_checkout", payment_intent: nil))
+    assert_difference "Pay::Charge.count", 1 do
+      assert_equal "ch_checkout", Pay.sync(session_id: "cs_1").processor_id
+    end
+  end
+
   test "sync_checkout_session syncs setup mode sessions" do
     session = ::Stripe::Checkout::Session.construct_from(id: "cs_1", object: "checkout.session", mode: "setup", setup_intent: "seti_1", customer: "cus_1234")
     ::Stripe::Checkout::SessionService.any_instance.expects(:retrieve).returns(session)

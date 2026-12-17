@@ -8,7 +8,8 @@ module Pay
           # By the time CheckoutSessionCompleted is fired, we probably missed the original events
           # Instead, we can sync the payment intent or subscription during this event to ensure they're in the database
 
-          if (payment_intent_id = event.data.object.payment_intent)
+          # Delayed payments get a separate checkout.session.async_payment_succeeded event.
+          if (payment_intent_id = event.data.object.payment_intent) && event.data.object.payment_status == "paid"
             payment_intent = Pay::Stripe.client(customer: customer).v1.payment_intents.retrieve(payment_intent_id, {}, {stripe_account: event.try(:account)}.compact)
             Pay::Stripe::Charge.sync(payment_intent.latest_charge, stripe_account: event.try(:account), customer: customer) if payment_intent.latest_charge
           end
