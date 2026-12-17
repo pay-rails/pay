@@ -247,6 +247,8 @@ module Pay
 
       case checkout_session.mode
       when "payment"
+        return unless checkout_session.payment_status == "paid"
+
         if (id = checkout_session.payment_intent.try(:latest_charge)&.id)
           Pay::Stripe::Charge.sync(id, stripe_account: stripe_account, customer: pay_customer, retries: 5)
         end

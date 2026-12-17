@@ -97,7 +97,11 @@ redirect_to @portal_session.url, allow_other_host: true, status: :see_other
 
 ## Fulfilling orders after Checkout completed
 
-For one-time payments, you'll need to add a webhook listener for the Checkout `stripe.checkout.session.completed` and `stripe.checkout.session.async_payment_succeeded` events. Some payment methods are delayed so you need to verify the `payment_status == "paid"`. The async payment succeeded event fires when delayed payments are complete.
+For one-time payments, `Pay::Stripe.sync_checkout_session` returns `nil` while the session is unpaid. Pay syncs the charge on a paid `checkout.session.completed` or `checkout.session.async_payment_succeeded` event. Enable both events on your Stripe webhook endpoint so delayed payments can complete after the customer leaves.
+
+For your own fulfillment logic, listen for `stripe.checkout.session.completed` and `stripe.checkout.session.async_payment_succeeded`. Verify `payment_status == "paid"` and make fulfillment safe to repeat if Stripe delivers an event again.
+
+For manual capture, check the PaymentIntent and the captured amount before fulfilling an order. A `charge.succeeded` event can record an authorization before capture. If Checkout links the customer after that event and the session is still unpaid, you may have no local charge yet. Capture the authorized PaymentIntent through Stripe and enable `charge.captured` so Pay can sync it.
 
 For subscriptions, Pay will automatically create the `Pay::Subscription` record for you.
 

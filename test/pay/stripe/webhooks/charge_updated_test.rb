@@ -5,6 +5,16 @@ class Pay::Stripe::Webhooks::ChargeUpdatedTest < ActiveSupport::TestCase
     @event = stripe_event("charge.updated")
   end
 
+  test "pending and failed charge updates cannot create a purchase" do
+    ::Stripe::ChargeService.any_instance.expects(:retrieve).never
+    assert_no_difference "Pay::Charge.count" do
+      %w[pending failed].each do |status|
+        event = stripe_event("charge.updated", overrides: {"object" => {"id" => "ch_unpaid", "status" => status}})
+        Pay::Stripe::Webhooks::ChargeUpdated.new.call(event)
+      end
+    end
+  end
+
   test "a charge is updated" do
     pay_customers(:stripe).update(processor_id: @event.data.object.customer)
 
