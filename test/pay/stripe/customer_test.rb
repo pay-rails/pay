@@ -30,6 +30,49 @@ class Pay::Stripe::CustomerTest < ActiveSupport::TestCase
     assert_equal 2900, charge.amount
   end
 
+  test "stripe charge keeps the latest charge expansions alongside custom expansions" do
+    @pay_customer.update!(processor_id: "cus_1234")
+    charge = fake_stripe_charge(payment_intent: nil)
+    intent = ::Stripe::PaymentIntent.construct_from(id: "pi_1", status: "succeeded", latest_charge: charge)
+    expansions = %w[payment_method latest_charge.balance_transaction latest_charge.payment_intent latest_charge.refunds.data.balance_transaction]
+    ::Stripe::PaymentIntentService.any_instance.expects(:create).with { |args, _| args[:expand].sort == expansions.sort }.returns(intent)
+    ::Stripe::ChargeService.any_instance.expects(:retrieve).never
+
+    result = @pay_customer.charge(19_00, expand: %w[payment_method latest_charge.payment_intent])
+
+    assert_equal charge.id, result.processor_id
+    assert_predicate result, :persisted?
+  end
+
+  test "stripe charge merges string-keyed expansions without changing the caller's options" do
+    @pay_customer.update!(processor_id: "cus_1234")
+    options = {"expand" => ["payment_method"].freeze}.freeze
+    intent = ::Stripe::PaymentIntent.construct_from(id: "pi_1", status: "succeeded", latest_charge: fake_stripe_charge(payment_intent: nil))
+    ::Stripe::PaymentIntentService.any_instance.expects(:create).with { |args, _|
+      !args.key?("expand") && args[:expand].include?("payment_method") && args[:expand].include?("latest_charge.payment_intent")
+    }.returns(intent)
+
+    assert_predicate @pay_customer.charge(19_00, options), :persisted?
+  end
+
+  test "stripe charge retrieves an unexpanded charge on the connected account" do
+    @pay_customer.update!(processor_id: "cus_1234", stripe_account: "acct_123")
+    intent = ::Stripe::PaymentIntent.construct_from(id: "pi_1", status: "succeeded", latest_charge: "ch_123")
+    ::Stripe::PaymentIntentService.any_instance.expects(:create).returns(intent)
+    ::Stripe::ChargeService.any_instance.expects(:retrieve).with("ch_123", {expand: Pay::Stripe::Charge::EXPAND}, {stripe_account: "acct_123"}).returns(fake_stripe_charge(payment_intent: nil))
+
+    assert_equal "ch_123", @pay_customer.charge(19_00).processor_id
+  end
+
+  test "stripe charge identifies the payment intent when no charge is available" do
+    @pay_customer.update!(processor_id: "cus_1234")
+    intent = ::Stripe::PaymentIntent.construct_from(id: "pi_1", status: "requires_confirmation", latest_charge: nil)
+    ::Stripe::PaymentIntentService.any_instance.expects(:create).returns(intent)
+
+    error = assert_raises(Pay::Stripe::Error) { @pay_customer.charge(19_00, confirm: false) }
+    assert_includes error.message, intent.id
+  end
+
   test "stripe handles card declined" do
     assert_raises(Pay::Stripe::Error) do
       @pay_customer.update_payment_method "pm_card_chargeDeclined"

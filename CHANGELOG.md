@@ -2,6 +2,7 @@
 
 ### Unreleased
 
+* Stripe charges now keep the expansions Pay needs when you pass custom `expand:` options. If Stripe returns a charge ID, Pay retrieves the existing charge.
 * Destroying a billable owner now cancels Stripe subscriptions even when payment is past due, unpaid, incomplete, or paused. Pay attempts every cancellation and retries failed Stripe requests through Active Job.
 * Destroying a Stripe customer or subscription record directly also attempts to cancel these subscriptions. This path has no background retry because the local record is removed.
 

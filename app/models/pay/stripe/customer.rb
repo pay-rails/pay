@@ -49,12 +49,19 @@ module Pay
       # Charges an amount to the customer's default payment method
       def charge(amount, options = {})
         args = {confirm: true, payment_method: default_payment_method&.processor_id}.merge(options)
+        args[:expand] = Array(args.delete("expand") || args[:expand]) | Pay::Stripe::Charge::PAYMENT_INTENT_EXPAND
         payment_intent = create_payment_intent(amount, args)
 
         Pay::Payment.new(payment_intent, stripe_account: stripe_account).validate
 
         charge = payment_intent.latest_charge
-        Pay::Stripe::Charge.sync(charge.id, object: charge, stripe_account: stripe_account, customer: self)
+        raise Pay::Stripe::Error, "PaymentIntent #{payment_intent.id} has no latest charge" unless charge
+
+        if charge.is_a?(String)
+          Pay::Stripe::Charge.sync(charge, stripe_account: stripe_account, customer: self)
+        else
+          Pay::Stripe::Charge.sync(charge.id, object: charge, stripe_account: stripe_account, customer: self)
+        end
       rescue ::Stripe::StripeError => e
         raise Pay::Stripe::Error, e
       end
@@ -126,7 +133,7 @@ module Pay
           amount: amount,
           currency: "usd",
           customer: stripe_customer_id,
-          expand: Pay::Stripe::Charge::EXPAND.map { |option| "latest_charge.#{option}" },
+          expand: Pay::Stripe::Charge::PAYMENT_INTENT_EXPAND,
           return_url: root_url
         }.merge(options)
 
