@@ -55,18 +55,26 @@ module Pay
 
       # Sets payment method as default
       def make_default!
-        # A different card may have become the default since we loaded this one.
-        return if default? && customer.payment_methods.exists?(id: id, default: true)
+        # Only skip the update when this is still the customer's sole default.
+        return if default? && customer.payment_methods.where(default: true).limit(2).ids == [id]
 
         customer.update_default_payment_method(processor_id)
-
-        transaction do
-          customer.payment_methods.where(default: true).update_all(default: false)
-          default_will_change! if default?
-          update!(default: true)
-        end
+        update_from_stripe!(default: true)
         customer.reset_default_payment_method
         true
+      end
+
+      def update_from_stripe!(default:, **attributes)
+        transaction(requires_new: true) do
+          if default
+            # Lock the customer because there may be no default payment method to lock.
+            # SQLite serializes writers and needs the UPDATE first to honor its busy timeout.
+            Pay::Customer.select(:id).lock.find(customer_id) unless self.class.connection_db_config.adapter == "sqlite3"
+            Pay::Stripe::PaymentMethod.where(customer_id: customer_id, default: true).where.not(id: id).update_all(default: false)
+            default_will_change!
+          end
+          update!(attributes.merge(default: default))
+        end
       end
 
       # Remove payment method

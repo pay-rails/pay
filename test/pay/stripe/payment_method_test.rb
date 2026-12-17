@@ -63,6 +63,38 @@ class Pay::Stripe::PaymentMethodTest < ActiveSupport::TestCase
     assert pm2.default?, "New payment method should be default"
   end
 
+  uses_transaction :test_concurrent_default_payment_methods
+  def test_concurrent_default_payment_methods
+    skip "Uses PostgreSQL lock inspection" unless Pay::Customer.connection.adapter_name == "PostgreSQL"
+
+    first = @pay_customer.payment_methods.create!(processor_id: "pm_first", payment_method_type: "card")
+    second = fake_stripe_payment_method(id: "pm_second")
+    ::Stripe::CustomerService.any_instance.expects(:update)
+
+    sync = nil
+    Pay::Customer.transaction do
+      first.make_default!
+      sync = Thread.new do
+        Pay::Customer.connection_pool.with_connection do
+          Pay::Stripe::PaymentMethod.sync(second.id, object: second, default: true)
+        end
+      end
+
+      # Commit only once the sync is blocked by this transaction or has already finished.
+      Timeout.timeout(5) do
+        while sync.alive?
+          break if Pay::Customer.connection.select_value("SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))")
+          sleep 0.01
+        end
+      end
+    end
+    sync.value
+
+    assert_equal [second.id], @pay_customer.payment_methods.where(default: true).pluck(:processor_id)
+  ensure
+    sync&.join
+  end
+
   test "make_default! switches the customer's cached default and can switch back" do
     original = @pay_customer.default_payment_method
     replacement = @pay_customer.payment_methods.create!(processor_id: "pm_new", payment_method_type: "card")
@@ -124,16 +156,21 @@ class Pay::Stripe::PaymentMethodTest < ActiveSupport::TestCase
   end
 
   test "make_default! returns early if already default" do
-    pm = @pay_customer.payment_methods.create!(
-      processor_id: "pm_123",
-      payment_method_type: "card",
-      default: true
-    )
-
-    # Should not call Stripe API
     ::Stripe::CustomerService.any_instance.expects(:update).never
 
-    pm.make_default!
+    @pay_customer.default_payment_method.make_default!
+  end
+
+  test "reselecting one of two defaults repairs the customer's payment methods" do
+    selected = @pay_customer.default_payment_method
+    @pay_customer.payment_methods.create!(processor_id: "pm_duplicate", payment_method_type: "card", default: true)
+    ::Stripe::CustomerService.any_instance.expects(:update).with(
+      @pay_customer.processor_id, {invoice_settings: {default_payment_method: selected.processor_id}}, {}
+    )
+
+    selected.make_default!
+
+    assert_equal [selected.id], @pay_customer.payment_methods.where(default: true).ids
   end
 
   test "make_default! handles multiple payment methods correctly" do

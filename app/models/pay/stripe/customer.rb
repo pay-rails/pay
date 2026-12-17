@@ -115,15 +115,8 @@ module Pay
       # Save the Stripe::PaymentMethod to the database
       def save_payment_method(payment_method, default:, stripe_account: self.stripe_account)
         pay_payment_method = Pay::Stripe::PaymentMethod.find_or_initialize_by(customer: self, processor_id: payment_method.id)
-        attributes = Pay::Stripe::PaymentMethod.extract_attributes(payment_method).merge(default: default, stripe_account: stripe_account)
-
-        transaction(requires_new: true) do
-          if default
-            payment_methods.where(default: true).where.not(id: pay_payment_method.id).update_all(default: false)
-            pay_payment_method.default_will_change!
-          end
-          pay_payment_method.update!(attributes)
-        end
+        attributes = Pay::Stripe::PaymentMethod.extract_attributes(payment_method)
+        pay_payment_method.update_from_stripe!(**attributes, default: default, stripe_account: stripe_account)
         reset_default_payment_method
         pay_payment_method
       end
