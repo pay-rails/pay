@@ -2,6 +2,8 @@
 
 ### Unreleased
 
+* Webhook endpoints now return HTTP 503 when Active Job reports that it couldn't enqueue the event, so the payment provider can retry delivery.
+
 ### 13.8.2
 
 * Stripe charges now keep the expansions Pay needs when you pass custom `expand:` options. If Stripe returns a charge ID, Pay retrieves the existing charge.

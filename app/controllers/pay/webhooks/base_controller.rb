@@ -10,8 +10,16 @@ module Pay
 
       def create
         event = verified_event
-        queue_event(event) if queue?(event)
-        head :ok
+        return head :ok unless queue?(event)
+
+        type = event_type(event)
+        return head :ok unless Pay::Webhooks.delegator.listening?("#{processor}.#{type}")
+
+        record = Pay::Webhook.create!(processor: processor, event_type: type, event: event_payload(event))
+        return head :ok if Pay::Webhooks::ProcessJob.perform_later(record)
+
+        record.destroy!
+        head :service_unavailable
       end
 
       private
@@ -22,14 +30,6 @@ module Pay
 
       def event_payload(event)
         event
-      end
-
-      def queue_event(event)
-        type = event_type(event)
-        return unless Pay::Webhooks.delegator.listening?("#{processor}.#{type}")
-
-        record = Pay::Webhook.create!(processor: processor, event_type: type, event: event_payload(event))
-        Pay::Webhooks::ProcessJob.perform_later(record)
       end
 
       # "stripe", "paddle_billing", and so on, from the controller name
