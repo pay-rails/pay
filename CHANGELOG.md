@@ -2,6 +2,8 @@
 
 ### Unreleased
 
+### 13.8.2
+
 * Stripe charges now keep the expansions Pay needs when you pass custom `expand:` options. If Stripe returns a charge ID, Pay retrieves the existing charge.
 * Stripe charges and payment retries now use the current default payment method even if the customer had a previous default cached.
 * Destroying a billable owner now cancels Stripe subscriptions even when payment is past due, unpaid, incomplete, or paused. Pay attempts every cancellation and retries failed Stripe requests through Active Job.
