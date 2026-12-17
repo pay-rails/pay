@@ -2,6 +2,8 @@
 
 ### Unreleased
 
+### 13.8.3
+
 * Stripe Checkout waits for a paid one-time session before syncing its charge. Pending and failed `charge.updated` events no longer create purchases.
 * Stripe subscription `sync!` refreshes the cached Stripe subscription so payment retries use the latest invoice.
 * Stripe plan swaps skip a redundant PaymentIntent lookup when the invoice is already paid.
