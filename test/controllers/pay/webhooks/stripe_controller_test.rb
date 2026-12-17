@@ -27,6 +27,38 @@ class Pay::Webhooks::StripeControllerTest < EngineIntegrationTest
     end
   end
 
+  test "a failed enqueue returns 503 and a redelivery queues the event once" do
+    params = stripe_params(livemode: true)
+    create_stripe_event(params)
+    adapter = Pay::Webhooks::ProcessJob.queue_adapter
+    adapter.expects(:enqueue).raises(ActiveJob::EnqueueError.new("Unavailable"))
+
+    assert_no_difference "Pay::Webhook.count" do
+      post webhooks_stripe_path, params: params
+      assert_response :service_unavailable
+    end
+
+    adapter.unstub(:enqueue)
+    create_stripe_event(params)
+    assert_difference "Pay::Webhook.count", 1 do
+      post webhooks_stripe_path, params: params
+      assert_response :ok
+    end
+    assert_enqueued_jobs 1, only: Pay::Webhooks::ProcessJob
+  end
+
+  test "acknowledges and skips events with no listener" do
+    params = stripe_params(livemode: true).merge("type" => "unhandled.event")
+    create_stripe_event(params)
+
+    assert_no_difference "Pay::Webhook.count" do
+      assert_no_enqueued_jobs do
+        post webhooks_stripe_path, params: params
+        assert_response :ok
+      end
+    end
+  end
+
   test "should not enqueue a job for a test event if webhook_receive_test_events is false" do
     with_env("STRIPE_WEBHOOK_RECEIVE_TEST_EVENTS" => "false") do
       params = stripe_params(livemode: false)
