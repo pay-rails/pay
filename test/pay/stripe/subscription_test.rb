@@ -48,15 +48,36 @@ class Pay::Stripe::SubscriptionTest < ActiveSupport::TestCase
     pay_subscription.change_quantity(3)
 
     assert_equal 3, pay_subscription.reload.quantity
+    assert_equal 3, pay_subscription.subscription_items.first.quantity
   end
 
-  test "stripe change subscription quantity accepts a subscription_item_id" do
-    pay_subscription = pay_subscriptions(:stripe)
-    ::Stripe::SubscriptionItemService.any_instance.expects(:update).with("si_other", {quantity: 2, proration_behavior: "none"}, {}).returns(::Stripe::SubscriptionItem.construct_from(id: "si_other", object: "subscription_item", quantity: 2))
+  test "stripe change_quantity rejects unsaved changes before updating Stripe" do
+    subscription = pay_subscriptions(:stripe)
+    subscription.update!(object: fake_stripe_subscription(id: "sub_1").to_hash)
+    subscription.name = "new name"
+    ::Stripe::SubscriptionItemService.any_instance.expects(:update).never
 
+    assert_raises(Pay::Stripe::Error) { subscription.change_quantity(3) }
+    assert_equal "new name", subscription.name
+  end
+
+  test "stripe changing an add-on quantity preserves the primary quantity on swap" do
+    subscription = fake_stripe_subscription(id: "sub_1")
+    subscription.items.data << ::Stripe::SubscriptionItem.construct_from(id: "si_other", object: "subscription_item", price: {id: "addon"}, quantity: 1)
+    pay_subscription = Pay::Stripe::Subscription.sync("sub_1", object: subscription)
+    ::Stripe::SubscriptionService.any_instance.expects(:retrieve).never
+    ::Stripe::SubscriptionItemService.any_instance.expects(:update).with("si_1", {quantity: 3}, {})
+      .returns(::Stripe::SubscriptionItem.construct_from(id: "si_1", object: "subscription_item", quantity: 3))
+    ::Stripe::SubscriptionItemService.any_instance.expects(:update).with("si_other", {quantity: 2, proration_behavior: "none"}, {})
+      .returns(::Stripe::SubscriptionItem.construct_from(id: "si_other", object: "subscription_item", quantity: 2))
+
+    Pay::Stripe::Subscription.find(pay_subscription.id).change_quantity(3, subscription_item_id: "si_1")
     pay_subscription.change_quantity(2, subscription_item_id: "si_other", proration_behavior: "none")
 
-    assert_equal 2, pay_subscription.reload.quantity
+    assert_equal 3, pay_subscription.quantity
+    assert_equal [3, 2], pay_subscription.subscription_items.map(&:quantity)
+    expects_swap_update(has_entry(items: [{id: "si_1", plan: "price_new", quantity: 3}]))
+    pay_subscription.swap("price_new")
   end
 
   test "stripe can swap a subscription" do

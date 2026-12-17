@@ -6,6 +6,7 @@
 * Stripe charges and payment retries now use the current default payment method even if the customer had a previous default cached.
 * Destroying a billable owner now cancels Stripe subscriptions even when payment is past due, unpaid, incomplete, or paused. Pay attempts every cancellation and retries failed Stripe requests through Active Job.
 * Destroying a Stripe customer or subscription record directly also attempts to cancel these subscriptions. This path has no background retry because the local record is removed.
+* Changing a Stripe add-on's quantity now preserves the primary item's quantity when you swap plans. Save pending subscription changes before calling `change_quantity`.
 
 ### 13.8.1
 

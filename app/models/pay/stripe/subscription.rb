@@ -214,10 +214,21 @@ module Pay
       # Defaults to the first SubscriptionItem. Pass subscription_item_id: to update a different one
       # (Stripe no longer accepts a top-level quantity on the subscription itself)
       def change_quantity(quantity, **options)
-        subscription_item_id = options.delete(:subscription_item_id) || subscription_items.first.id
-        stripe_client.v1.subscription_items.update(subscription_item_id, options.merge(quantity: quantity), stripe_options)
+        raise Pay::Stripe::Error, "Save pending subscription changes before changing quantity" if has_changes_to_save?
+
+        sync! if object.nil?
+        subscription_item_id = options.delete(:subscription_item_id) || object.dig("items", "data", 0, "id")
+        updated_item = stripe_client.v1.subscription_items.update(subscription_item_id, options.merge(quantity: quantity), stripe_options)
         @api_record = nil
-        update(quantity: quantity)
+
+        with_lock do
+          items = object.dig("items", "data")
+          if (item = items.find { |entry| entry["id"] == updated_item.id })
+            item["quantity"] = updated_item.quantity
+            self.quantity = updated_item.quantity if item == items.first
+          end
+          save
+        end
       rescue ::Stripe::StripeError => e
         raise Pay::Stripe::Error, e
       end
