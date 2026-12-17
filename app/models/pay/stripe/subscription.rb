@@ -5,6 +5,22 @@ module Pay
 
       attr_writer :api_record
 
+      TERMINAL_STATUSES = Pay.make_shareable(%w[canceled incomplete_expired])
+
+      # Stripe can retry an invoice or resume collection after access has stopped.
+      scope :cancelable, -> { not_ended.where.not(status: TERMINAL_STATUSES) }
+
+      def cancel_on_destroy?
+        !ended? && !TERMINAL_STATUSES.include?(status)
+      end
+
+      def cancel_after_owner_destroy!
+        super
+      rescue Pay::Stripe::Error => error
+        raise unless Pay::Stripe::CancelSubscriptionJob.perform_later(id)
+        Rails.logger.warn "[Pay] Retrying cancellation of Stripe subscription #{processor_id}: #{error.message}"
+      end
+
       def self.sync_from_checkout_session(session_id, stripe_account: nil)
         Pay.deprecator.warn "Pay::Stripe::Subscription.sync_from_checkout_session is deprecated, use Pay::Stripe.sync_checkout_session instead"
         Pay::Stripe.sync_checkout_session(session_id, stripe_account: stripe_account)

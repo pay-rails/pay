@@ -185,10 +185,11 @@ end
 
 ## Background jobs
 
-Pay enqueues ActiveJob work in two places you should be aware of:
+Pay uses Active Job for the following work.
 
 1. **Webhooks** – When a payment provider posts a webhook, Pay records the payload and enqueues `Pay::Webhooks::ProcessJob` to run the handlers. If jobs are not processed, charges, subscriptions, and other provider events will not update your application data.
 2. **Customer sync** – If a user's email is updated, Pay enqueues `Pay::CustomerSyncJob` to sync the email with the payment processors they have set up.
+3. **Stripe cancellation retries** – When you destroy a billable owner, Pay attempts to cancel each remaining Stripe subscription as soon as the deletion commits. If Stripe returns an error, Pay enqueues `Pay::Stripe::CancelSubscriptionJob` for that subscription. Use a queue adapter that supports delayed retries. After 10 failed job attempts, Active Job passes the error to your queue backend. Monitor failed jobs so you can resolve any outstanding cancellations.
 
 Configure `config.active_job.queue_adapter` for your app. With adapters such as Sidekiq or Solid Queue, you must run a worker process (for example the `sidekiq` executable, or `bin/jobs` for Solid Queue) anywhere you need that work to run. With the `:inline` adapter, jobs run immediately in the same process and no worker is required, which is convenient for tests but unusual for production webhooks under load. [Active Job basics](https://guides.rubyonrails.org/active_job_basics.html#backends)
 
@@ -197,12 +198,13 @@ Configure `config.active_job.queue_adapter` for your app. With adapters such as 
 config.active_job.queue_adapter = :sidekiq
 ```
 
-Both jobs run a load hook, so an initializer can change their queue or retries without loading Active Job while the app boots:
+Each job runs a load hook so an initializer can change its queue or retries without loading Active Job while the app boots.
 
 ```ruby
 # config/initializers/pay.rb
 ActiveSupport.on_load(:pay_webhooks_process_job) { queue_as :billing }
 ActiveSupport.on_load(:pay_customer_sync_job) { queue_as :low }
+ActiveSupport.on_load(:pay_stripe_cancel_subscription_job) { queue_as :billing }
 ```
 
 ## Ractors

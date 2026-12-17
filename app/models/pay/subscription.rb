@@ -13,7 +13,8 @@ module Pay
     scope :canceled, -> { where.not(ends_at: nil) }
     scope :cancelled, -> { canceled }
     scope :on_grace_period, -> { where("#{table_name}.ends_at IS NOT NULL AND #{table_name}.ends_at > ?", Time.current) }
-    scope :active, -> { where(status: "active").pause_not_started.where("#{table_name}.ends_at IS NULL OR #{table_name}.ends_at > ?", Time.current).or(on_trial) }
+    scope :not_ended, -> { where("#{table_name}.ends_at IS NULL OR #{table_name}.ends_at > ?", Time.current) }
+    scope :active, -> { where(status: "active").pause_not_started.not_ended.or(on_trial) }
     scope :paused, -> { where(status: "paused").or(where("pause_starts_at <= ?", Time.current)) }
     scope :pause_not_started, -> { where("pause_starts_at IS NULL OR pause_starts_at > ?", Time.current) }
     scope :active_or_paused, -> { active.or(paused) }
@@ -25,7 +26,7 @@ module Pay
     scope :with_deleted_customer, -> { joins(:customer).merge(Customer.deleted) }
 
     # Callbacks
-    before_destroy :cancel_if_active
+    before_destroy :cancel_before_destroy
 
     # Validations
     validates :name, presence: true
@@ -98,6 +99,14 @@ module Pay
         (!(canceled? || paused?) || on_trial? || on_grace_period?)
     end
 
+    def cancel_on_destroy?
+      active?
+    end
+
+    def cancel_after_owner_destroy!
+      cancel_now! if cancel_on_destroy?
+    end
+
     def past_due?
       status == "past_due"
     end
@@ -121,8 +130,8 @@ module Pay
 
     private
 
-    def cancel_if_active
-      cancel_now! if active?
+    def cancel_before_destroy
+      cancel_now! if cancel_on_destroy?
     rescue => e
       Rails.logger.info "[Pay] Unable to automatically cancel subscription `#{customer.processor} #{id}`: #{e.message}"
     end

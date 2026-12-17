@@ -16,6 +16,16 @@ class Pay::Stripe::SubscriptionTest < ActiveSupport::TestCase
     refute pay_subscription.active?
   end
 
+  test "destroying a Stripe customer also cancels subscriptions with paused collection" do
+    customer = users(:none).set_payment_processor(:stripe, processor_id: "cus_deleting")
+    subscription = create_stripe_subscription(customer: customer, processor_id: "sub_paused", pause_behavior: "void", pause_starts_at: 1.day.ago)
+    ::Stripe::SubscriptionService.any_instance.expects(:cancel).with(subscription.processor_id, anything, {})
+      .returns(stripe_event("subscription.deleted").data.object)
+
+    customer.destroy!
+    refute Pay::Subscription.exists?(subscription.id)
+  end
+
   test "stripe incomplete is not active" do
     pay_subscription = Pay::Stripe::Subscription.sync("123", object: fake_stripe_subscription(status: "incomplete"))
     refute pay_subscription.active?
