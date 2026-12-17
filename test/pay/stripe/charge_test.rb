@@ -139,6 +139,77 @@ class Pay::Stripe::ChargeTest < ActiveSupport::TestCase
     assert_equal 29_00, charge.amount_captured
   end
 
+  test "a partial capture updates the same charge and receipt while preserving the Stripe authorization" do
+    @pay_customer.update!(stripe_account: "acct_123")
+    ::Stripe::InvoicePaymentService.any_instance.stubs(:list).returns([])
+    authorization = fake_stripe_charge(amount: 29_00, amount_captured: 0, captured: false, payment_intent: "pi_1")
+    charge = Pay::Stripe::Charge.sync(authorization.id, object: authorization, customer: @pay_customer)
+    assert_equal 29_00, charge.amount
+    refute charge.captured?
+
+    captured = fake_stripe_charge(amount: 29_00, amount_captured: 11_00, captured: true, amount_refunded: 0, payment_intent: "pi_1")
+    ::Stripe::PaymentIntentService.any_instance.expects(:capture).with("pi_1", {amount_to_capture: 11_00}, {stripe_account: "acct_123"})
+    ::Stripe::ChargeService.any_instance.expects(:retrieve).with(authorization.id, anything, {stripe_account: "acct_123"}).returns(captured)
+
+    assert_equal charge, charge.capture(amount_to_capture: 11_00)
+    assert_equal 11_00, charge.amount
+    assert_equal 11_00, charge.amount_captured
+    assert_equal 29_00, charge.stripe_object.amount
+    refute charge.refunded?
+    assert_equal "$11.00", charge.receipt_line_items.last.last
+  end
+
+  test "an authorization fetched before capture cannot overwrite a later capture" do
+    authorization = fake_stripe_charge(amount: 29_00, captured: false, amount_captured: 0, payment_intent: nil)
+    captured = fake_stripe_charge(amount: 29_00, captured: true, amount_captured: 11_00, payment_intent: nil)
+    charge = Pay::Stripe::Charge.sync(captured.id, object: captured)
+
+    Pay::Stripe::Charge.sync(authorization.id, object: authorization)
+
+    assert_equal 11_00, charge.reload.amount
+    assert_equal 11_00, charge.amount_captured
+    assert charge.stripe_object.captured
+  end
+
+  test "refund! lets Stripe refund the remaining balance after a partial capture and refund" do
+    captured = fake_stripe_charge(amount: 29_00, amount_captured: 11_00, captured: true, amount_refunded: 3_00, payment_intent: nil)
+    charge = Pay::Stripe::Charge.sync(captured.id, object: captured, stripe_account: "acct_123")
+    assert charge.partial_refund?
+    refund = ::Stripe::Refund.construct_from(amount: 8_00, charge: {object: "charge", amount_refunded: 11_00})
+    ::Stripe::RefundService.any_instance.expects(:create).with(
+      {charge: captured.id, reason: "requested_by_customer", expand: ["charge"]}, {stripe_account: "acct_123"}
+    ).returns(refund)
+
+    charge.refund!(reason: "requested_by_customer")
+
+    assert charge.reload.full_refund?
+    assert_equal 11_00, charge.amount_refunded
+  end
+
+  test "refund! uses the remaining captured amount for both credit note amounts" do
+    charge = pay_charges(:stripe)
+    charge.update!(amount: 30_00, amount_refunded: 0, data: {"stripe_invoice" => {"id" => "in_1234"}})
+    ::Stripe::ChargeService.any_instance.expects(:retrieve).with(charge.processor_id, {}, {}).returns(fake_stripe_charge(amount: 30_00, amount_captured: 30_00, amount_refunded: 5_00))
+    credit_note = ::Stripe::CreditNote.construct_from(refunds: [{refund: {charge: {object: "charge", amount_refunded: 30_00}}}])
+    ::Stripe::CreditNoteService.any_instance.expects(:create).with(
+      {invoice: "in_1234", lines: [{type: :custom_line_item, description: I18n.t("pay.refund"), quantity: 1, unit_amount: 25_00}], refund_amount: 25_00, expand: ["refunds.refund.charge"]},
+      {}
+    ).returns(credit_note)
+
+    charge.refund!
+    assert charge.reload.full_refund?
+  end
+
+  test "refund! skips the credit note when nothing is left to refund" do
+    charge = pay_charges(:stripe)
+    charge.update!(data: {"stripe_invoice" => {"id" => "in_1234"}})
+    ::Stripe::ChargeService.any_instance.expects(:retrieve).returns(fake_stripe_charge(amount_captured: 15_00, amount_refunded: 15_00))
+    ::Stripe::CreditNoteService.any_instance.expects(:create).never
+
+    error = assert_raises(Pay::Stripe::Error) { charge.refund! }
+    assert_equal "No captured amount left to refund", error.message
+  end
+
   test "stripe can issue credit note for a refund for Stripe tax" do
     @pay_customer.update(processor_id: nil)
     @pay_customer.update_payment_method "pm_card_visa"

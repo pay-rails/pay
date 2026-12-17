@@ -60,6 +60,19 @@ Paddle Classic requires an active subscription on the customer in order to creat
 
 Lemon Squeezy currently doesn't support one-time charges.
 
+## Authorizing and capturing a Stripe charge
+
+You can authorize a payment and capture a smaller amount later. Pay sends a receipt after capture. Enable `charge.captured` on your [Stripe webhook endpoint](stripe/5_webhooks.md). For manually captured PaymentIntents, Pay can also send the receipt from `payment_intent.succeeded` and skips duplicate notifications.
+
+```ruby
+charge = @user.payment_processor.authorize(29_00)
+charge.capture(amount_to_capture: 11_00)
+charge.amount               # 1100
+charge.stripe_object.amount # 2900
+```
+
+Before capture, `charge.amount` holds the authorized amount. After capture, it holds the amount paid. Call `charge.sync!` to refresh an older partially captured charge.
+
 ## Retrieving Charges
 
 To see a list of charges for a customer, you can access them with:
@@ -81,6 +94,8 @@ charge.refund!
 # Partial refund of $5.00
 charge.refund!(5_00)
 ```
+
+For Stripe, calling `refund!` without an amount refunds the remaining balance. If you captured $11 and refunded $3, the next `refund!` refunds $8. For invoice payments, Pay looks up the current charge balance to set the credit note amount.
 
 Braintree only refunds transactions once they settle, usually in a nightly batch. Before then, `refund!` voids the transaction instead, which cancels the whole payment, so a partial refund of an unsettled Braintree transaction raises `Pay::Braintree::Error`.
 

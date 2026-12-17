@@ -160,6 +160,7 @@ module Pay
         # Listen to the charge event to make sure we get non-subscription
         # purchases as well. Invoice is only for subscriptions and manual creation
         # so it does not include individual charges.
+        events.subscribe "stripe.charge.captured", Pay::Stripe::Webhooks::ChargeSucceeded.new
         events.subscribe "stripe.charge.refunded", Pay::Stripe::Webhooks::ChargeRefunded.new
         events.subscribe "stripe.charge.succeeded", Pay::Stripe::Webhooks::ChargeSucceeded.new
         events.subscribe "stripe.charge.updated", Pay::Stripe::Webhooks::ChargeUpdated.new
