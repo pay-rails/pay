@@ -74,7 +74,20 @@ module Pay
       end
 
       def cancel_active_pay_subscriptions!
-        pay_subscriptions.active.each(&:cancel_now!)
+        subscriptions = pay_subscriptions.active
+        if Pay::Stripe.enabled?
+          subscriptions = subscriptions.or(pay_subscriptions.merge(Pay::Stripe::Subscription.cancelable))
+        end
+
+        failure = nil
+        subscriptions.find_each do |subscription|
+          subscription.cancel_after_owner_destroy!
+        rescue StandardError, NotImplementedError => error
+          # The owner is already gone. Attempt every cancellation before reporting a failure.
+          Rails.logger.error "[Pay] Failed to cancel #{subscription.class.name} #{subscription.id}: #{error.message}"
+          failure ||= error
+        end
+        raise failure if failure
       end
     end
 

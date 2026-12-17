@@ -33,4 +33,21 @@ class Pay::Stripe::Webhooks::CustomerDeletedTest < ActiveSupport::TestCase
       Pay::Stripe::Webhooks::CustomerDeleted.new.call(@event)
     end
   end
+
+  test "customer deletion ends paused and past due subscriptions without rewriting history" do
+    pay_customers(:stripe).update!(processor_id: @event.data.object.id)
+    paused = create_stripe_subscription(processor_id: "sub_paused", status: "paused")
+    past_due = create_stripe_subscription(processor_id: "sub_due", status: "past_due")
+    expired = create_stripe_subscription(processor_id: "sub_expired", status: "incomplete_expired")
+    ended = create_stripe_subscription(processor_id: "sub_ended", status: "canceled", ends_at: 1.week.ago)
+    ::Stripe::SubscriptionService.any_instance.expects(:cancel).never
+
+    assert_no_changes -> { ended.reload.ends_at } do
+      Pay::Stripe::Webhooks::CustomerDeleted.new.call(@event)
+    end
+
+    assert paused.reload.ended?
+    assert past_due.reload.ended?
+    assert_equal "incomplete_expired", expired.reload.status
+  end
 end

@@ -2,6 +2,9 @@
 
 ### Unreleased
 
+* Destroying a billable owner now cancels Stripe subscriptions even when payment is past due, unpaid, incomplete, or paused. Pay attempts every cancellation and retries failed Stripe requests through Active Job.
+* Destroying a Stripe customer or subscription record directly also attempts to cancel these subscriptions. This path has no background retry because the local record is removed.
+
 ### 13.8.1
 
 * **Security:** Fix XSS through the `back` parameter on the Stripe payment confirmation page, present since 12.0.0. The "Go back" link only follows a path or a same-host http(s) URL (GHSA-8v9f-f2hq-pm8f)

@@ -80,6 +80,12 @@ Pay then keeps that payment method on the Stripe customer, as their default:
 
 A customer with several subscriptions shares one payment method across all of them, so paying one past due invoice with a new card also retries the others. With Stripe Connect, the option applies to connected accounts' customers too.
 
+## Deleting an account
+
+When you destroy a model that uses `pay_customer`, Pay cancels its Stripe subscriptions after the transaction commits. This includes subscriptions with paused collection and those marked `past_due`, `unpaid`, `paused`, or `incomplete`. Pay keeps the customer and subscription records for billing history.
+
+Use `destroy` or `destroy!` so Rails runs the callback. Methods such as `delete` and `delete_all` skip it. If a Stripe request fails, Pay retries that subscription through [Active Job](../2_configuration.md#background-jobs). Apps with multiple Stripe accounts should make sure `client_options` can select the correct API key from the Pay customer after its owner is gone.
+
 ## Stripe Terminal
 
 Collecting in-person payments with Stripe Terminal is also easy with Pay. You can use the `terminal_charge` method to create a charge with the `card_present` payment method type and manual capture to be used with Terminal.
