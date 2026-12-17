@@ -84,9 +84,11 @@ class Pay::PaymentsControllerTest < EngineIntegrationTest
   end
 
   test "is not found when Stripe is not enabled" do
+    # Load the routes before disabling Stripe so later tests still have the webhook route.
+    path = payment_path("pi_123")
     Pay::Stripe.stubs(:enabled?).returns(false)
 
-    get payment_path("pi_123")
+    get path
 
     assert_response :not_found
   end
