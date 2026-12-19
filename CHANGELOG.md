@@ -2,6 +2,8 @@
 
 ### Unreleased
 
+### 13.9.0
+
 * Upgrade to Stripe 22 (API version `2026-12-16.endive`). Update your Gemfile to `gem "stripe", "~> 22.0"`. Stripe 22 formats the request ID in error messages as `[req_xxx]` instead of `(Request req_xxx)`, and `Stripe::Webhook::Signature.verify_header` now rejects webhooks older than 5 minutes by default. Pay verifies webhooks with `Stripe::Webhook.construct_event`, which already did, so Pay's webhook handling is unchanged
 
 ### 13.8.3
