@@ -13,7 +13,8 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/ci.yml
-    secrets: inherit
+    secrets:
+      STRIPE_PRIVATE_KEY: ${{ secrets.STRIPE_PRIVATE_KEY }}
 
   push:
     needs: test
