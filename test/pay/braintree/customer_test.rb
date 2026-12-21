@@ -190,7 +190,7 @@ class Pay::Braintree::CustomerTest < ActiveSupport::TestCase
     @pay_customer.update!(processor_id: "cust_1")
     active = @pay_customer.subscriptions.create!(name: "default", processor_id: "sub_active", processor_plan: "plan_1", status: "active", payment_method_id: "old_tok")
     past_due = @pay_customer.subscriptions.create!(name: "past_due", processor_id: "sub_past_due", processor_plan: "plan_1", status: "past_due", payment_method_id: "old_tok")
-    canceled = @pay_customer.subscriptions.create!(name: "canceled", processor_id: "sub_canceled", processor_plan: "plan_1", status: "canceled", ends_at: 1.day.ago, payment_method_id: "old_tok")
+    expired = @pay_customer.subscriptions.create!(name: "expired", processor_id: "sub_expired", processor_plan: "plan_1", status: "expired", payment_method_id: "old_tok")
     # Expired in Braintree, but the webhook that would mark it locally never arrived
     ended = @pay_customer.subscriptions.create!(name: "ended", processor_id: "sub_ended", processor_plan: "plan_1", status: "active", ends_at: 1.day.ago, payment_method_id: "old_tok")
 
@@ -202,7 +202,7 @@ class Pay::Braintree::CustomerTest < ActiveSupport::TestCase
     @pay_customer.add_payment_method("fake-valid-visa-nonce", default: true)
     assert_equal "vaulted_tok", active.reload.payment_method_id
     assert_equal "vaulted_tok", past_due.reload.payment_method_id
-    assert_equal "old_tok", canceled.reload.payment_method_id
+    assert_equal "old_tok", expired.reload.payment_method_id
     assert_equal "old_tok", ended.reload.payment_method_id
   end
 

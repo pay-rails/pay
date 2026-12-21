@@ -125,12 +125,12 @@ module Pay
             if update.success?
               subscription.update!(payment_method_id: result.payment_method.token)
             else
-              failure ||= update
+              failure ||= Pay::Braintree::Error.new(update)
             end
           rescue ::Braintree::NotFoundError => error
             failure ||= error
           end
-          raise Pay::Braintree::Error, failure, cause: (failure if failure.is_a?(Exception)) if failure
+          raise failure if failure
         end
 
         pay_payment_method
