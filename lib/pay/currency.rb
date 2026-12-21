@@ -61,9 +61,10 @@ module Pay
     end
 
     # If amount is 0.8, we want to display $0.008
+    # Ignore trailing zeros (e.g. BigDecimal "1999.0" from Stripe's unit_amount_decimal)
     def additional_precision(amount)
-      _, decimals = amount.to_s.split(".")
-      decimals&.length || 0
+      _, decimals = (amount.is_a?(BigDecimal) ? amount.to_s("F") : amount.to_s).split(".")
+      decimals.to_s.sub(/0+\z/, "").length
     end
 
     def unit
