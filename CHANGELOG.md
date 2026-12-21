@@ -3,6 +3,7 @@
 ### Unreleased
 
 * Fix `Pay::Currency.format` adding a trailing decimal zero (e.g., `$19.990`) when formatting `BigDecimal` amounts such as Stripe invoice `unit_amount_decimal`.
+* Fix `Pay::Charge#charged_to` raising `NoMethodError` on Venmo charges (and ignoring stored PayPal brand) due to local variable shadowing.
 
 ### 13.9.0
 
