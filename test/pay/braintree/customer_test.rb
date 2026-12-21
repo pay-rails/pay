@@ -189,18 +189,24 @@ class Pay::Braintree::CustomerTest < ActiveSupport::TestCase
   test "braintree add_payment_method updates active subscriptions with vaulted token when default" do
     @pay_customer.update!(processor_id: "cust_1")
     active = @pay_customer.subscriptions.create!(name: "default", processor_id: "sub_active", processor_plan: "plan_1", status: "active", payment_method_id: "old_tok")
+    past_due = @pay_customer.subscriptions.create!(name: "past_due", processor_id: "sub_past_due", processor_plan: "plan_1", status: "past_due", payment_method_id: "old_tok")
     canceled = @pay_customer.subscriptions.create!(name: "canceled", processor_id: "sub_canceled", processor_plan: "plan_1", status: "canceled", ends_at: 1.day.ago, payment_method_id: "old_tok")
+    # Expired in Braintree, but the webhook that would mark it locally never arrived
+    ended = @pay_customer.subscriptions.create!(name: "ended", processor_id: "sub_ended", processor_plan: "plan_1", status: "active", ends_at: 1.day.ago, payment_method_id: "old_tok")
 
     card = Braintree::CreditCard._new(Pay.braintree_gateway, token: "vaulted_tok", card_type: "Visa", last_4: "4242", expiration_month: "12", expiration_year: "2030")
     ::Braintree::PaymentMethodGateway.any_instance.expects(:create).returns(stub(success?: true, payment_method: card))
     ::Braintree::SubscriptionGateway.any_instance.expects(:update).with("sub_active", {payment_method_token: "vaulted_tok"}).returns(stub(success?: true))
+    ::Braintree::SubscriptionGateway.any_instance.expects(:update).with("sub_past_due", {payment_method_token: "vaulted_tok"}).returns(stub(success?: true))
 
     @pay_customer.add_payment_method("fake-valid-visa-nonce", default: true)
     assert_equal "vaulted_tok", active.reload.payment_method_id
+    assert_equal "vaulted_tok", past_due.reload.payment_method_id
     assert_equal "old_tok", canceled.reload.payment_method_id
+    assert_equal "old_tok", ended.reload.payment_method_id
   end
 
-  test "braintree add_payment_method raises on subscription update failure and keeps prior updated token" do
+  test "braintree add_payment_method updates remaining subscriptions before raising a failure" do
     @pay_customer.update!(processor_id: "cust_1")
     first_sub = @pay_customer.subscriptions.create!(name: "first", processor_id: "sub_1", processor_plan: "plan_1", status: "active", payment_method_id: "old_tok")
     second_sub = @pay_customer.subscriptions.create!(name: "second", processor_id: "sub_2", processor_plan: "plan_1", status: "active", payment_method_id: "old_tok")
@@ -208,15 +214,27 @@ class Pay::Braintree::CustomerTest < ActiveSupport::TestCase
     card = Braintree::CreditCard._new(Pay.braintree_gateway, token: "vaulted_tok", card_type: "Visa", last_4: "4242", expiration_month: "12", expiration_year: "2030")
     error_result = Braintree::ErrorResult.new(Pay.braintree_gateway, errors: {}, message: "Cannot edit canceled subscription.")
     ::Braintree::PaymentMethodGateway.any_instance.expects(:create).returns(stub(success?: true, payment_method: card))
-    ::Braintree::SubscriptionGateway.any_instance.expects(:update).with("sub_1", {payment_method_token: "vaulted_tok"}).returns(stub(success?: true))
-    ::Braintree::SubscriptionGateway.any_instance.expects(:update).with("sub_2", {payment_method_token: "vaulted_tok"}).returns(error_result)
+    ::Braintree::SubscriptionGateway.any_instance.expects(:update).with("sub_1", {payment_method_token: "vaulted_tok"}).returns(error_result)
+    ::Braintree::SubscriptionGateway.any_instance.expects(:update).with("sub_2", {payment_method_token: "vaulted_tok"}).returns(stub(success?: true))
 
     err = assert_raises(Pay::Braintree::Error) do
       @pay_customer.add_payment_method("fake-valid-visa-nonce", default: true)
     end
     assert_equal "Cannot edit canceled subscription.", err.message
-    assert_equal "vaulted_tok", first_sub.reload.payment_method_id
-    assert_equal "old_tok", second_sub.reload.payment_method_id
+    assert_equal "old_tok", first_sub.reload.payment_method_id
+    assert_equal "vaulted_tok", second_sub.reload.payment_method_id
+  end
+
+  test "braintree add_payment_method keeps a missing subscription's error as the cause" do
+    @pay_customer.update!(processor_id: "cust_1")
+    @pay_customer.subscriptions.create!(name: "default", processor_id: "sub_missing", processor_plan: "plan_1", status: "active", payment_method_id: "old_tok")
+
+    card = Braintree::CreditCard._new(Pay.braintree_gateway, token: "vaulted_tok", card_type: "Visa", last_4: "4242", expiration_month: "12", expiration_year: "2030")
+    ::Braintree::PaymentMethodGateway.any_instance.expects(:create).returns(stub(success?: true, payment_method: card))
+    ::Braintree::SubscriptionGateway.any_instance.expects(:update).raises(::Braintree::NotFoundError)
+
+    err = assert_raises(Pay::Braintree::Error) { @pay_customer.add_payment_method("fake-valid-visa-nonce", default: true) }
+    assert_kind_of ::Braintree::NotFoundError, err.cause
   end
 
   test "braintree add_payment_method does not update subscriptions when default is false" do

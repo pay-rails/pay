@@ -116,16 +116,21 @@ module Pay
 
         pay_payment_method = save_payment_method(result.payment_method, default: default)
 
-        # Update existing active subscriptions to the new default payment method
+        # Move subscriptions Braintree can still bill onto the new default payment method.
+        # Past due ones are included so the new card pays the retry. One failure doesn't stop the rest.
         if default
-          subscriptions.reset.find_each do |subscription|
-            next unless subscription.active?
-
+          failure = nil
+          subscriptions.not_ended.where(status: %w[active past_due pending]).find_each do |subscription|
             update = gateway.subscription.update(subscription.processor_id, {payment_method_token: result.payment_method.token})
-            raise Pay::Braintree::Error, update unless update.success?
-
-            subscription.update!(payment_method_id: result.payment_method.token)
+            if update.success?
+              subscription.update!(payment_method_id: result.payment_method.token)
+            else
+              failure ||= update
+            end
+          rescue ::Braintree::NotFoundError => error
+            failure ||= error
           end
+          raise Pay::Braintree::Error, failure, cause: (failure if failure.is_a?(Exception)) if failure
         end
 
         pay_payment_method
