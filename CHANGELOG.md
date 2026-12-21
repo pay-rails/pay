@@ -5,6 +5,7 @@
 * Fix `Pay::Currency.format` adding a trailing decimal zero (e.g., `$19.990`) when formatting `BigDecimal` amounts such as Stripe invoice `unit_amount_decimal`.
 * Fix `Pay::Charge#charged_to` raising `NoMethodError` on Venmo charges (and ignoring stored PayPal brand) due to local variable shadowing.
 * Fix Braintree `add_payment_method` passing the spent nonce instead of the vaulted payment method token when updating active subscriptions, sync each updated subscription's local `payment_method_id`, include past due and pending subscriptions, raise `Pay::Braintree::Error` after attempting every subscription if any update fails, and skip updating subscriptions when `default: false`.
+* Security: `set_payment_processor` and `add_payment_processor` now check `allow_fake` against the resolved processor class, so names such as `"FakeProcessor"` or `"fake_processors"` can no longer select the fake processor without `allow_fake: true`. They also store the canonical processor name (`"stripe"`, `"fake_processor"`) in `pay_customers.processor`, and ignore `type` and `processor` in the attributes they are given. `set_merchant_processor` gets the same checks and now requires `allow_fake: true` for the fake processor. (GHSA-5jp8-vh4h-fmx7)
 
 ### 13.9.0
 
