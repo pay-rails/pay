@@ -83,6 +83,17 @@ class Pay::ChargeTest < ActiveSupport::TestCase
     assert_equal "PayPal", charge.charged_to
   end
 
+  test "#charged_to paypal preserves stored brand" do
+    charge = pay_charges(:braintree)
+    charge.update(brand: "PayPal Credit")
+    assert_equal "PayPal Credit (test@example.org)", charge.charged_to
+  end
+
+  test "#charged_to venmo" do
+    charge = Pay::Charge.new(payment_method_type: "venmo", brand: "venmo", username: "@alice")
+    assert_equal "Venmo @alice", charge.charged_to
+  end
+
   test "sorted scope orders newest first" do
     customer = users(:stripe).payment_processor
     older = customer.charges.create!(amount: 1, processor_id: "older", created_at: 2.days.ago)

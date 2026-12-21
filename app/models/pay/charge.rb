@@ -95,13 +95,10 @@ module Pay
       when "card"
         "#{brand.titleize} (**** **** **** #{last4})"
       when "paypal"
-        # Sometimes brand and email are missing (Stripe)
-        brand ||= "PayPal"
-        if email.present?
-          brand + " (#{email})"
-        else
-          brand
-        end
+        # Sometimes brand and email are missing (Stripe).
+        # Avoid assigning to `brand`, which would create a local variable shadowing the attribute in later branches.
+        name = brand.presence || "PayPal"
+        email.present? ? "#{name} (#{email})" : name
 
       # Braintree
       when "venmo"
