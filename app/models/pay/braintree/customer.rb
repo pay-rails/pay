@@ -116,10 +116,15 @@ module Pay
 
         pay_payment_method = save_payment_method(result.payment_method, default: default)
 
-        # Update existing subscriptions to the new payment method
-        subscriptions.each do |subscription|
-          if subscription.active?
-            gateway.subscription.update(subscription.processor_id, {payment_method_token: token})
+        # Update existing active subscriptions to the new default payment method
+        if default
+          subscriptions.reset.find_each do |subscription|
+            next unless subscription.active?
+
+            update = gateway.subscription.update(subscription.processor_id, {payment_method_token: result.payment_method.token})
+            raise Pay::Braintree::Error, update unless update.success?
+
+            subscription.update!(payment_method_id: result.payment_method.token)
           end
         end
 
