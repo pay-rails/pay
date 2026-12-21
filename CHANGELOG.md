@@ -2,6 +2,8 @@
 
 ### Unreleased
 
+* Security: `set_payment_processor` and `add_payment_processor` now check `allow_fake` against the resolved processor class, so names such as `"FakeProcessor"` or `"fake_processors"` can no longer select the fake processor without `allow_fake: true`. They also store the canonical processor name (`"stripe"`, `"fake_processor"`) in `pay_customers.processor`, and ignore `type` and `processor` in the attributes they are given. `set_merchant_processor` gets the same checks and now requires `allow_fake: true` for the fake processor. (GHSA-5jp8-vh4h-fmx7)
+
 ### 13.9.0
 
 * Upgrade to Stripe 22 (API version `2026-12-16.endive`). Update your Gemfile to `gem "stripe", "~> 22.0"`. Stripe 22 formats the request ID in error messages as `[req_xxx]` instead of `(Request req_xxx)`, and `Stripe::Webhook::Signature.verify_header` now rejects webhooks older than 5 minutes by default. Pay verifies webhooks with `Stripe::Webhook.construct_event`, which already did, so Pay's webhook handling is unchanged

@@ -27,20 +27,17 @@ module Pay
       # - Removes the default flag from all other Pay::Customers
       # - Removes the default flag from all Pay::PaymentMethods
       def set_payment_processor(processor_name, allow_fake: false, stripe_account: nil, **attributes)
-        raise Pay::Error, "Processor `#{processor_name}` is not allowed" if processor_name.to_s == "fake_processor" && !allow_fake
-
-        # Safety check to make sure this is a valid Pay processor
-        klass = "Pay::#{processor_name.to_s.classify}::Customer".constantize
-        raise ArgumentError, "not a valid payment processor" if klass.ancestors.exclude?(Pay::Customer)
+        klass, processor = Attributes.resolve_processor(processor_name, Pay::Customer, allow_fake: allow_fake)
 
         with_lock do
           pay_customers.update_all(default: false)
           pay_customer = pay_customers.active.where(
             Pay::Customer.inheritance_column => klass.name,
-            :processor => processor_name,
+            :processor => processor,
             :stripe_account => stripe_account
           ).first_or_initialize
-          pay_customer.update!(attributes.merge(default: true))
+          pay_customer.assign_attributes(attributes)
+          pay_customer.update!(Pay::Customer.inheritance_column => klass.name, :processor => processor, :default => true)
         end
 
         # Return new payment processor
@@ -48,18 +45,15 @@ module Pay
       end
 
       def add_payment_processor(processor_name, allow_fake: false, stripe_account: nil, **attributes)
-        raise Pay::Error, "Processor `#{processor_name}` is not allowed" if processor_name.to_s == "fake_processor" && !allow_fake
-
-        # Safety check to make sure this is a valid Pay processor
-        klass = "Pay::#{processor_name.to_s.classify}::Customer".constantize
-        raise ArgumentError, "not a valid payment processor" if klass.ancestors.exclude?(Pay::Customer)
+        klass, processor = Attributes.resolve_processor(processor_name, Pay::Customer, allow_fake: allow_fake)
 
         pay_customer = pay_customers.active.where(
           Pay::Customer.inheritance_column => klass.name,
-          :processor => processor_name,
+          :processor => processor,
           :stripe_account => stripe_account
         ).first_or_initialize
-        pay_customer.update!(attributes)
+        pay_customer.assign_attributes(attributes)
+        pay_customer.update!(Pay::Customer.inheritance_column => klass.name, :processor => processor)
         pay_customer
       end
 
@@ -99,19 +93,33 @@ module Pay
         has_one :merchant_processor, -> { where(default: true) }, class_name: "Pay::Merchant", as: :owner, inverse_of: :owner
       end
 
-      def set_merchant_processor(processor_name, **attributes)
+      def set_merchant_processor(processor_name, allow_fake: false, **attributes)
+        klass, processor = Attributes.resolve_processor(processor_name, Pay::Merchant, allow_fake: allow_fake)
+
         with_lock do
           pay_merchants.update_all(default: false)
           pay_merchant = pay_merchants.where(
-            Pay::Merchant.inheritance_column => "Pay::#{processor_name.to_s.classify}::Merchant",
-            :processor => processor_name
+            Pay::Merchant.inheritance_column => klass.name,
+            :processor => processor
           ).first_or_initialize
-          pay_merchant.update!(attributes.merge(default: true))
+          pay_merchant.assign_attributes(attributes)
+          pay_merchant.update!(Pay::Merchant.inheritance_column => klass.name, :processor => processor, :default => true)
         end
 
         # Return new payment processor
         reload_merchant_processor
       end
+    end
+
+    # Resolves a processor name to its Pay class and canonical name, e.g. "Stripe" => [Pay::Stripe::Customer, "stripe"].
+    # Checks the resolved class, not the name, because names like "FakeProcessor" also classify to the fake processor.
+    def self.resolve_processor(processor_name, base_class, allow_fake:)
+      model = base_class.name.demodulize
+      klass = "Pay::#{processor_name.to_s.classify}::#{model}".constantize
+      raise ArgumentError, "not a valid payment processor" unless klass < base_class
+      raise Pay::Error, "Processor `#{processor_name}` is not allowed" if klass <= Pay::FakeProcessor.const_get(model) && !allow_fake
+
+      [klass, klass.name.deconstantize.demodulize.underscore]
     end
 
     class_methods do

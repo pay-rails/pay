@@ -23,6 +23,28 @@ class Pay::AttributesTest < ActiveSupport::TestCase
     assert_equal Pay::Stripe::Customer, user.set_payment_processor(:stripe).class
   end
 
+  test "set payment processor rejects fake processor name variants without allow_fake" do
+    user = users(:none)
+
+    ["fake_processor", :fake_processor, "FakeProcessor", "fake_processors", "fake_Processor", "a.fake_processor"].each do |name|
+      assert_raises(Pay::Error) { user.set_payment_processor(name) }
+      assert_raises(Pay::Error) { user.add_payment_processor(name) }
+    end
+    assert_empty user.pay_customers
+  end
+
+  test "set payment processor stores the canonical processor name" do
+    user = users(:none)
+    assert_equal "fake_processor", user.set_payment_processor("FakeProcessor", allow_fake: true).processor
+    assert_equal "paddle_billing", user.add_payment_processor("PaddleBilling").processor
+  end
+
+  test "set payment processor ignores type in attributes" do
+    user = users(:none)
+    assert_equal Pay::Stripe::Customer, user.set_payment_processor(:stripe, "type" => "Pay::Stripe::Customer", :type => "Pay::FakeProcessor::Customer").class
+    assert_equal Pay::Stripe::Customer, user.set_payment_processor(:stripe, attributes: {type: "Pay::FakeProcessor::Customer"}).class
+  end
+
   test "set payment processor with previously deleted processor" do
     user = users(:deleted_customer)
     assert user.pay_customers.last.deleted_at?
@@ -250,6 +272,13 @@ class Pay::AttributesTest < ActiveSupport::TestCase
     end
 
     assert account.merchant_processor
+  end
+
+  test "set merchant processor requires allow_fake for the fake processor" do
+    account = accounts(:one)
+    assert_raises(Pay::Error) { account.set_merchant_processor("FakeProcessor") }
+    assert_equal Pay::FakeProcessor::Merchant, account.set_merchant_processor(:fake_processor, allow_fake: true).class
+    assert_equal "fake_processor", account.merchant_processor.processor
   end
 
   test "default_payment_processor option" do
