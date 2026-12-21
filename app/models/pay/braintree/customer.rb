@@ -127,8 +127,8 @@ module Pay
             else
               failure ||= Pay::Braintree::Error.new(update)
             end
-          rescue ::Braintree::NotFoundError => error
-            failure ||= error
+          rescue ::Braintree::NotFoundError => e
+            failure ||= e
           end
           raise failure if failure
         end

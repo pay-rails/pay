@@ -186,7 +186,7 @@ class Pay::Braintree::CustomerTest < ActiveSupport::TestCase
     assert_equal "Visa", @pay_customer.default_payment_method.brand
   end
 
-  test "braintree add_payment_method updates active subscriptions with vaulted token when default" do
+  test "braintree add_payment_method moves billable subscriptions to the vaulted token when default" do
     @pay_customer.update!(processor_id: "cust_1")
     active = @pay_customer.subscriptions.create!(name: "default", processor_id: "sub_active", processor_plan: "plan_1", status: "active", payment_method_id: "old_tok")
     past_due = @pay_customer.subscriptions.create!(name: "past_due", processor_id: "sub_past_due", processor_plan: "plan_1", status: "past_due", payment_method_id: "old_tok")
