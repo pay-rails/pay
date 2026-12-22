@@ -148,6 +148,18 @@ class Pay::PaddleClassic::SubscriptionTest < ActiveSupport::TestCase
     end
   end
 
+  test "paddle classic cancel with a pause scheduled in Paddle keeps access until the pause" do
+    subscription = @pay_customer.subscription
+    paused_from = 1.week.from_now.change(usec: 0)
+    subscription.stubs(:api_record).returns(::Paddle::Classic::User.new(state: "active", paused_from: paused_from.to_fs(:db)))
+    ::Paddle::Classic::UsersResource.any_instance.expects(:cancel).with(subscription_id: subscription.processor_id)
+
+    subscription.cancel
+
+    assert_equal paused_from, subscription.ends_at
+    assert subscription.active?
+  end
+
   test "paddle classic cancel on grace period doesn't cancel again" do
     subscription = @pay_customer.subscription
     subscription.update!(ends_at: 1.week.from_now)

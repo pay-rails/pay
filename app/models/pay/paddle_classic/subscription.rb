@@ -9,11 +9,12 @@ module Pay
       TERMINAL_STATUSES = Pay.make_shareable(%w[canceled deleted])
 
       # Paddle can resume a paused subscription or retry a past due payment after access has stopped.
-      # Syncs set ends_at on paused subscriptions, so it can be in the past while they still exist in Paddle.
-      scope :cancelable, -> { where(status: "paused").or(not_ended.where.not(status: TERMINAL_STATUSES)) }
+      # Canceling only leaves a subscription active until ends_at. With any other status, a past ends_at
+      # is left over from a sync or webhook and the subscription is still running in Paddle.
+      scope :cancelable, -> { where.not(status: ["active", *TERMINAL_STATUSES]).or(not_ended.where(status: "active")) }
 
       def cancel_on_destroy?
-        paused? || (!ended? && !TERMINAL_STATUSES.include?(status))
+        (status == "active") ? !ended? : !TERMINAL_STATUSES.include?(status)
       end
 
       def self.sync(subscription_id, object: nil, name: Pay.default_product_name)
@@ -78,7 +79,9 @@ module Pay
           # Only `pause` sets pause_starts_at. Syncs set ends_at instead, and webhooks may set neither.
           pause_starts_at || self.ends_at || Time.current
         else
-          Time.parse(api_record.next_payment.date)
+          # Paddle reports a scheduled pause as active without a next payment
+          record = api_record
+          Time.parse(record.next_payment&.date || record.paused_from)
         end
 
         PaddleClassic.client.users.cancel(subscription_id: processor_id)
@@ -159,8 +162,7 @@ module Pay
       # `cancel` sets ends_at for the grace period, but webhooks and syncs also leave it on subscriptions
       # that are still running in Paddle, so ends_at alone doesn't mean it was canceled there.
       def canceled_in_paddle?
-        return false unless canceled?
-        TERMINAL_STATUSES.include?(status) || [nil, "deleted"].include?(api_record&.state)
+        TERMINAL_STATUSES.include?(status) || (canceled? && [nil, "deleted"].include?(api_record&.state))
       end
     end
   end
