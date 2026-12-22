@@ -67,6 +67,16 @@ class Pay::PaddleClassic::SubscriptionTest < ActiveSupport::TestCase
     end
   end
 
+  test "paddle classic cancel_now! leaves an ended subscription alone" do
+    subscription = @pay_customer.subscription
+    subscription.update!(status: "canceled", ends_at: 1.week.ago)
+    ::Paddle::Classic::UsersResource.any_instance.expects(:cancel).never
+
+    assert_no_changes -> { subscription.reload.ends_at } do
+      subscription.cancel_now!
+    end
+  end
+
   test "paddle classic wraps Paddle API errors in Pay::PaddleClassic::Error" do
     ::Paddle::Classic::UsersResource.any_instance.expects(:cancel).raises(::Paddle::Classic::Error, "Error 400: Your request was malformed.")
     error = assert_raises(Pay::PaddleClassic::Error) { @pay_customer.subscription.cancel_now! }
