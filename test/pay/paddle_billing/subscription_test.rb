@@ -195,6 +195,42 @@ class Pay::PaddleBilling::SubscriptionTest < ActiveSupport::TestCase
     refute pay_subscription.active?
   end
 
+  test "paddle billing cancel_now! with a scheduled cancellation cancels immediately" do
+    pay_subscription = pay_subscriptions(:paddle_billing)
+    pay_subscription.update!(ends_at: 10.days.from_now)
+    ::Paddle::Subscription.expects(:update).never
+    ::Paddle::Subscription.expects(:cancel).with(id: pay_subscription.processor_id, effective_from: "immediately").returns(
+      ::Paddle::Subscription.new(status: "canceled", scheduled_change: nil)
+    )
+
+    pay_subscription.cancel_now!
+
+    assert_equal "canceled", pay_subscription.status
+    assert pay_subscription.ended?
+    refute pay_subscription.on_grace_period?
+    refute pay_subscription.active?
+  end
+
+  test "paddle billing cancel with a scheduled cancellation does nothing" do
+    pay_subscription = pay_subscriptions(:paddle_billing)
+    pay_subscription.update!(ends_at: 10.days.from_now)
+    ::Paddle::Subscription.expects(:cancel).never
+
+    pay_subscription.cancel
+
+    assert pay_subscription.on_grace_period?
+  end
+
+  test "paddle billing cancel_now! does nothing once the subscription has ended" do
+    pay_subscription = pay_subscriptions(:paddle_billing)
+    pay_subscription.update!(status: "canceled", ends_at: 1.day.ago)
+    ::Paddle::Subscription.expects(:cancel).never
+
+    pay_subscription.cancel_now!
+
+    assert pay_subscription.ended?
+  end
+
   test "paddle billing cancel of a paused subscription cancels immediately" do
     pay_subscription = pay_subscriptions(:paddle_billing)
     pay_subscription.update!(status: "paused", pause_starts_at: 1.day.ago)

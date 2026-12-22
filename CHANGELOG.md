@@ -2,6 +2,8 @@
 
 ### Unreleased
 
+* Fix Paddle Billing `cancel_now!` doing nothing when the subscription was already scheduled to cancel at the end of the period.
+
 ### 13.9.1
 
 * Fix `Pay::Currency.format` adding a trailing decimal zero (e.g., `$19.990`) when formatting `BigDecimal` amounts such as Stripe invoice `unit_amount_decimal`.
