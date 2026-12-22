@@ -51,6 +51,25 @@ class Pay::Braintree::SubscriptionCancellationTest < ActiveSupport::TestCase
     refute pay_subscription.canceled?
   end
 
+  %w[past_due pending].each do |status|
+    test "deleting a user cancels a #{status} braintree subscription" do
+      pay_subscription = pay_subscriptions(:braintree)
+      pay_subscription.update!(status: status)
+      stub_braintree_cancel(pay_subscription, stub(success?: true, subscription: braintree_subscription(status: "Canceled")))
+
+      users(:braintree).destroy!
+
+      assert_equal "canceled", pay_subscription.reload.status
+    end
+  end
+
+  test "deleting a user skips an expired braintree subscription" do
+    pay_subscriptions(:braintree).update!(status: "expired")
+    ::Braintree::SubscriptionGateway.any_instance.expects(:cancel).never
+
+    users(:braintree).destroy!
+  end
+
   private
 
   def stub_braintree_cancel(pay_subscription, result)

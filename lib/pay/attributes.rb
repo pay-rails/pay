@@ -72,6 +72,9 @@ module Pay
         if Pay::Stripe.enabled?
           subscriptions = subscriptions.or(pay_subscriptions.merge(Pay::Stripe::Subscription.cancelable))
         end
+        if Pay::Braintree.enabled?
+          subscriptions = subscriptions.or(pay_subscriptions.merge(Pay::Braintree::Subscription.cancelable))
+        end
 
         failure = nil
         subscriptions.find_each do |subscription|
