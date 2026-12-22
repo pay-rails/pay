@@ -83,11 +83,12 @@ module Pay
       end
 
       def cancel_now!(**options)
-        return if ended?
-
         # `cancel` already canceled it in Paddle, so only access needs to end.
-        # Synced paused subscriptions have an ends_at too, but are still running in Paddle.
-        PaddleClassic.client.users.cancel(subscription_id: processor_id) if !canceled? || paused?
+        # Webhooks and syncs also set ends_at on paused and trialing subscriptions that are still running in Paddle.
+        running = !canceled? || ["paused", "trialing"].include?(status)
+        return if ended? && !running
+
+        PaddleClassic.client.users.cancel(subscription_id: processor_id) if running
         update(status: :canceled, ends_at: Time.current)
 
         # Remove payment methods since customer cannot be reused after cancelling

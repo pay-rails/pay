@@ -52,8 +52,21 @@ class Pay::PaddleClassic::SubscriptionTest < ActiveSupport::TestCase
   end
 
   test "paddle classic cancel_now! cancels a paused subscription with an ends_at in Paddle" do
+    [1.week.from_now, 1.week.ago].each do |ends_at|
+      subscription = @pay_customer.subscription
+      subscription.update!(status: "paused", ends_at: ends_at)
+      ::Paddle::Classic::UsersResource.any_instance.expects(:cancel).with(subscription_id: subscription.processor_id)
+
+      subscription.cancel_now!
+
+      assert_equal "canceled", subscription.status
+    end
+  end
+
+  # The subscription_updated webhook sets ends_at on trials that are still running
+  test "paddle classic cancel_now! cancels a trialing subscription with an ends_at in Paddle" do
     subscription = @pay_customer.subscription
-    subscription.update!(status: "paused", ends_at: 1.week.from_now)
+    subscription.update!(status: "trialing", trial_ends_at: 1.week.from_now, ends_at: 1.week.from_now)
     ::Paddle::Classic::UsersResource.any_instance.expects(:cancel).with(subscription_id: subscription.processor_id)
 
     subscription.cancel_now!
