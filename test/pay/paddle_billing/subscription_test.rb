@@ -109,6 +109,41 @@ class Pay::PaddleBilling::SubscriptionTest < ActiveSupport::TestCase
     assert_nil pay_subscription.pause_resumes_at
   end
 
+  test "paddle billing sync clears pause_resumes_at when a scheduled resume is removed" do
+    paused = paddle_billing_subscription_event("status" => "paused", "paused_at" => 1.day.ago.iso8601, "scheduled_change" => {"action" => "resume", "effective_at" => 10.days.from_now.iso8601, "resume_at" => nil})
+    assert Pay::PaddleBilling::Subscription.sync(paused.id, object: paused).pause_resumes_at?
+
+    paused = paddle_billing_subscription_event("status" => "paused", "paused_at" => 1.day.ago.iso8601, "scheduled_change" => nil)
+    pay_subscription = Pay::PaddleBilling::Subscription.sync(paused.id, object: paused)
+
+    assert pay_subscription.paused?
+    assert_nil pay_subscription.pause_resumes_at
+  end
+
+  test "paddle billing sync of a scheduled pause stores when it resumes" do
+    pause_starts_at = 10.days.from_now.change(usec: 0)
+    resumes_at = 40.days.from_now.change(usec: 0)
+    object = paddle_billing_subscription_event("scheduled_change" => {"action" => "pause", "effective_at" => pause_starts_at.iso8601, "resume_at" => resumes_at.iso8601})
+
+    pay_subscription = Pay::PaddleBilling::Subscription.sync(object.id, object: object)
+
+    assert_equal pause_starts_at, pay_subscription.pause_starts_at
+    assert_equal resumes_at, pay_subscription.pause_resumes_at
+  end
+
+  test "paddle billing cancel with a scheduled pause clears pause_resumes_at" do
+    pay_subscription = pay_subscriptions(:paddle_billing)
+    pay_subscription.update!(pause_starts_at: 10.days.from_now, pause_resumes_at: 40.days.from_now)
+    ::Paddle::Subscription.expects(:update).with(id: pay_subscription.processor_id, scheduled_change: nil)
+    ::Paddle::Subscription.expects(:cancel).returns(
+      ::Paddle::Subscription.new(status: "active", scheduled_change: {action: "cancel", effective_at: 10.days.from_now.iso8601})
+    )
+
+    pay_subscription.cancel
+
+    assert_nil pay_subscription.pause_resumes_at
+  end
+
   test "paddle billing resume clears pause_resumes_at" do
     pay_subscription = pay_subscriptions(:paddle_billing)
     pay_subscription.update!(status: "paused", pause_starts_at: 1.day.ago, pause_resumes_at: 10.days.from_now)
