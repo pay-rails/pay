@@ -81,7 +81,7 @@ module Pay
         else
           # Paddle reports a scheduled pause as active without a next payment
           record = api_record
-          record.next_payment ? Time.parse(record.next_payment.date) : Time.zone.parse(record.paused_from)
+          Time.zone.parse(record.next_payment ? record.next_payment.date : record.paused_from)
         end
 
         PaddleClassic.client.users.cancel(subscription_id: processor_id)

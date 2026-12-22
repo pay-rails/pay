@@ -7,7 +7,7 @@ class Pay::PaddleClassic::SubscriptionTest < ActiveSupport::TestCase
 
   test "paddle classic cancel" do
     subscription = @pay_customer.subscription
-    next_payment_date = Time.parse(subscription.api_record.next_payment[:date])
+    next_payment_date = Time.zone.parse(subscription.api_record.next_payment[:date])
     assert_difference "@pay_customer.payment_methods.count", -1 do
       subscription.cancel
     end
@@ -18,7 +18,7 @@ class Pay::PaddleClassic::SubscriptionTest < ActiveSupport::TestCase
 
   test "paddle classic cancel with future ends_at" do
     subscription = @pay_customer.subscription
-    next_payment_date = Time.parse(subscription.api_record.next_payment[:date])
+    next_payment_date = Time.zone.parse(subscription.api_record.next_payment[:date])
     travel_to next_payment_date - 1.month
     assert_difference "@pay_customer.payment_methods.count", -1 do
       subscription.cancel
