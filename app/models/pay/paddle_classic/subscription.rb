@@ -149,7 +149,7 @@ module Pay
       # that are still running in Paddle, so ends_at alone doesn't mean it was canceled there.
       def canceled_in_paddle?
         return false unless canceled?
-        status == "canceled" || [nil, "deleted"].include?(api_record&.state)
+        ["canceled", "deleted"].include?(status) || [nil, "deleted"].include?(api_record&.state)
       end
     end
   end
