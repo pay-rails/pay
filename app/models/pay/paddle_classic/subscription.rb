@@ -6,6 +6,16 @@ module Pay
       store_accessor :data, :paddle_update_url
       store_accessor :data, :paddle_cancel_url
 
+      TERMINAL_STATUSES = Pay.make_shareable(%w[canceled deleted])
+
+      # Paddle can resume a paused subscription or retry a past due payment after access has stopped.
+      # Syncs set ends_at on paused subscriptions, so it can be in the past while they still exist in Paddle.
+      scope :cancelable, -> { where(status: "paused").or(not_ended.where.not(status: TERMINAL_STATUSES)) }
+
+      def cancel_on_destroy?
+        paused? || (!ended? && !TERMINAL_STATUSES.include?(status))
+      end
+
       def self.sync(subscription_id, object: nil, name: Pay.default_product_name)
         sync_with_retries do
           subscription = object || PaddleClassic.client.users.list(subscription_id: subscription_id).data.first
@@ -60,12 +70,13 @@ module Pay
 
       # Paddle subscriptions are canceled immediately, however we still want to give the user access to the end of the period they paid for
       def cancel(**options)
-        return if canceled?
+        return if canceled_in_paddle?
 
         ends_at = if on_trial?
           trial_ends_at
         elsif paused?
-          pause_starts_at
+          # Only `pause` sets pause_starts_at. Syncs set ends_at instead, and webhooks may set neither.
+          pause_starts_at || self.ends_at || Time.current
         else
           Time.parse(api_record.next_payment.date)
         end
@@ -149,7 +160,7 @@ module Pay
       # that are still running in Paddle, so ends_at alone doesn't mean it was canceled there.
       def canceled_in_paddle?
         return false unless canceled?
-        ["canceled", "deleted"].include?(status) || [nil, "deleted"].include?(api_record&.state)
+        TERMINAL_STATUSES.include?(status) || [nil, "deleted"].include?(api_record&.state)
       end
     end
   end

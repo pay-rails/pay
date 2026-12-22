@@ -133,4 +133,29 @@ class Pay::PaddleClassic::SubscriptionTest < ActiveSupport::TestCase
     assert_equal subscription.ends_at, subscription.pause_starts_at
     assert_equal "canceled", subscription.status
   end
+
+  # Syncs set ends_at but not pause_starts_at, and webhooks may set neither
+  test "paddle classic cancel paused subscription without pause_starts_at" do
+    subscription = @pay_customer.subscription
+    subscription.stubs(:api_record).returns(::Paddle::Classic::User.new(state: "paused"))
+    ::Paddle::Classic::UsersResource.any_instance.expects(:cancel).with(subscription_id: subscription.processor_id).twice
+
+    [1.week.ago, nil].each do |ends_at|
+      subscription.update!(status: "paused", ends_at: ends_at)
+      subscription.cancel
+      assert_equal "canceled", subscription.status
+      assert subscription.ended?
+    end
+  end
+
+  test "paddle classic cancel on grace period doesn't cancel again" do
+    subscription = @pay_customer.subscription
+    subscription.update!(ends_at: 1.week.from_now)
+    subscription.stubs(:api_record).returns(::Paddle::Classic::User.new(state: "deleted"))
+    ::Paddle::Classic::UsersResource.any_instance.expects(:cancel).never
+
+    assert_no_changes -> { subscription.reload.ends_at } do
+      subscription.cancel
+    end
+  end
 end

@@ -6,6 +6,13 @@ module Pay
       store_accessor :data, :paddle_update_url
       store_accessor :data, :paddle_cancel_url
 
+      # Paddle can resume a paused subscription or retry a past due payment after access has stopped.
+      scope :cancelable, -> { not_ended.where.not(status: "canceled") }
+
+      def cancel_on_destroy?
+        !ended? && status != "canceled"
+      end
+
       def self.sync_from_transaction(transaction_id)
         Pay.deprecator.warn "Pay::PaddleBilling::Subscription.sync_from_transaction is deprecated, use Pay::PaddleBilling.sync_transaction instead"
         Pay::PaddleBilling.sync_transaction(transaction_id)
