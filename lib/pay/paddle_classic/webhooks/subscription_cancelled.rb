@@ -8,6 +8,9 @@ module Pay
           # We couldn't find the subscription for some reason, maybe it's from another service
           return if pay_subscription.nil?
 
+          # cancel_now! already ended access, so don't restore it until the cancellation date
+          return if pay_subscription.status == "canceled" && pay_subscription.ended?
+
           # User canceled subscriptions have an ends_at
           # Automatically cancelled subscriptions need this value set
           # Paddle subscriptions are canceled immediately, however we still want to give the user access to the end of the period they paid for
