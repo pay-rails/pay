@@ -4,6 +4,7 @@
 
 * Destroying a billable owner now cancels Paddle Billing and Paddle Classic subscriptions that are paused or past due. Destroying a Paddle customer or subscription record directly also attempts to cancel them.
 * Fix Paddle Classic `cancel` doing nothing on subscriptions that have an `ends_at` but are still running in Paddle, and raising an error on some paused subscriptions.
+* Fix the Paddle Classic `subscription_updated` webhook leaving an `ends_at` on subscriptions after a trial converts or a pause ends.
 
 ### 13.9.4
 
