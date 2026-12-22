@@ -83,12 +83,10 @@ module Pay
       end
 
       def cancel_now!(**options)
-        # `cancel` already canceled it in Paddle, so only access needs to end.
-        # Webhooks and syncs also set ends_at on paused and trialing subscriptions that are still running in Paddle.
-        running = !canceled? || ["paused", "trialing"].include?(status)
-        return if ended? && !running
+        already_canceled = canceled_in_paddle?
+        return if ended? && already_canceled
 
-        PaddleClassic.client.users.cancel(subscription_id: processor_id) if running
+        PaddleClassic.client.users.cancel(subscription_id: processor_id) unless already_canceled
         update(status: :canceled, ends_at: Time.current)
 
         # Remove payment methods since customer cannot be reused after cancelling
@@ -143,6 +141,15 @@ module Pay
         update(processor_plan: plan, ends_at: nil, status: :active)
       rescue ::Paddle::Classic::Error => e
         raise Pay::PaddleClassic::Error, e
+      end
+
+      private
+
+      # `cancel` sets ends_at for the grace period, but webhooks and syncs also leave it on subscriptions
+      # that are still running in Paddle, so ends_at alone doesn't mean it was canceled there.
+      def canceled_in_paddle?
+        return false unless canceled?
+        status == "canceled" || [nil, "deleted"].include?(api_record&.state)
       end
     end
   end

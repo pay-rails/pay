@@ -4,7 +4,7 @@
 
 * Fix canceled Paddle Billing subscriptions still reporting `paused?` and `resumable?` when they were paused before being canceled.
 * Fix Paddle Classic `cancel_now!` doing nothing during the grace period. It now ends access immediately.
-* Fix Paddle Classic `cancel_now!` not canceling paused or trialing subscriptions in Paddle when they have an `ends_at`.
+* Fix Paddle Classic `cancel_now!` not canceling subscriptions that have an `ends_at` but are still running in Paddle.
 
 ### 13.9.3
 

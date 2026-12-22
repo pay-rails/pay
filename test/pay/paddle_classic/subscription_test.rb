@@ -42,36 +42,29 @@ class Pay::PaddleClassic::SubscriptionTest < ActiveSupport::TestCase
 
   test "paddle classic cancel_now! on grace period ends access without canceling again" do
     subscription = @pay_customer.subscription
-    subscription.update!(ends_at: 1.week.from_now)
-    ::Paddle::Classic::UsersResource.any_instance.expects(:cancel).never
-
-    subscription.cancel_now!
-
-    assert_equal "canceled", subscription.status
-    refute subscription.active?
-  end
-
-  test "paddle classic cancel_now! cancels a paused subscription with an ends_at in Paddle" do
-    [1.week.from_now, 1.week.ago].each do |ends_at|
-      subscription = @pay_customer.subscription
-      subscription.update!(status: "paused", ends_at: ends_at)
-      ::Paddle::Classic::UsersResource.any_instance.expects(:cancel).with(subscription_id: subscription.processor_id)
+    [nil, ::Paddle::Classic::User.new(state: "deleted")].each do |record|
+      subscription.update!(status: "active", ends_at: 1.week.from_now)
+      subscription.stubs(:api_record).returns(record)
+      ::Paddle::Classic::UsersResource.any_instance.expects(:cancel).never
 
       subscription.cancel_now!
 
       assert_equal "canceled", subscription.status
+      refute subscription.active?
     end
   end
 
-  # The subscription_updated webhook sets ends_at on trials that are still running
-  test "paddle classic cancel_now! cancels a trialing subscription with an ends_at in Paddle" do
+  # Webhooks and syncs leave ends_at on subscriptions that are still running in Paddle
+  test "paddle classic cancel_now! cancels in Paddle when a running subscription has an ends_at" do
     subscription = @pay_customer.subscription
-    subscription.update!(status: "trialing", trial_ends_at: 1.week.from_now, ends_at: 1.week.from_now)
-    ::Paddle::Classic::UsersResource.any_instance.expects(:cancel).with(subscription_id: subscription.processor_id)
+    subscription.stubs(:api_record).returns(::Paddle::Classic::User.new(state: "active"))
+    ::Paddle::Classic::UsersResource.any_instance.expects(:cancel).with(subscription_id: subscription.processor_id).twice
 
-    subscription.cancel_now!
-
-    assert_equal "canceled", subscription.status
+    [1.week.from_now, 1.week.ago].each do |ends_at|
+      subscription.update!(status: "active", ends_at: ends_at)
+      subscription.cancel_now!
+      assert_equal "canceled", subscription.status
+    end
   end
 
   test "paddle classic wraps Paddle API errors in Pay::PaddleClassic::Error" do
