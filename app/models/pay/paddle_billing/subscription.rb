@@ -75,8 +75,9 @@ module Pay
 
       # If a subscription is paused, cancel immediately
       # Otherwise, cancel at period end. A scheduled pause is removed first
+      # Canceling immediately replaces a cancellation that is already scheduled
       def cancel(**options)
-        return if canceled?
+        return if ended? || (canceled? && options[:effective_from] != "immediately")
 
         remove_scheduled_pause if will_pause?
 
