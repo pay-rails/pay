@@ -69,11 +69,8 @@ module Pay
 
       def cancel_active_pay_subscriptions!
         subscriptions = pay_subscriptions.active
-        if Pay::Stripe.enabled?
-          subscriptions = subscriptions.or(pay_subscriptions.merge(Pay::Stripe::Subscription.cancelable))
-        end
-        if Pay::Braintree.enabled?
-          subscriptions = subscriptions.or(pay_subscriptions.merge(Pay::Braintree::Subscription.cancelable))
+        [Pay::Stripe, Pay::Braintree, Pay::PaddleBilling, Pay::PaddleClassic].select(&:enabled?).each do |processor|
+          subscriptions = subscriptions.or(pay_subscriptions.merge(processor::Subscription.cancelable))
         end
 
         failure = nil

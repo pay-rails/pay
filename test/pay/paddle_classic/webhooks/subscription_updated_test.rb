@@ -33,6 +33,30 @@ class Pay::PaddleClassic::Webhooks::SubscriptionUpdatedTest < ActiveSupport::Tes
     assert_nil subscription.reload.ends_at
   end
 
+  test "a trial that converts isn't left with an ends_at" do
+    @event.status = "trialing"
+    @event.next_bill_date = 1.week.from_now.to_date.to_s
+    Pay::PaddleClassic::Webhooks::SubscriptionUpdated.new.call(@event)
+    assert_nil subscription.reload.ends_at
+
+    @event.status = "active"
+    Pay::PaddleClassic::Webhooks::SubscriptionUpdated.new.call(@event)
+    assert_nil subscription.reload.ends_at
+  end
+
+  test "ends_at is cleared when a paused subscription resumes but kept after canceling" do
+    @event.status = "active"
+    subscription.update!(status: "paused", ends_at: 1.day.ago)
+    Pay::PaddleClassic::Webhooks::SubscriptionUpdated.new.call(@event)
+    assert_nil subscription.reload.ends_at
+
+    ["active", "canceled", "deleted"].each do |status|
+      subscription.update!(status: status, ends_at: 1.day.ago)
+      Pay::PaddleClassic::Webhooks::SubscriptionUpdated.new.call(@event)
+      refute subscription.reload.active?
+    end
+  end
+
   test "subscription is updated with subscription status = deleted and on_trial? = false" do
     @event.status = "deleted"
     Pay::PaddleClassic::Webhooks::SubscriptionUpdated.new.call(@event)

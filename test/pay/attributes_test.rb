@@ -127,6 +127,41 @@ class Pay::AttributesTest < ActiveSupport::TestCase
     assert pay_subscriptions(:stripe_with_items).reload.active?
   end
 
+  test "deleting a user cancels paused and past due Paddle Billing subscriptions" do
+    subscription = pay_subscriptions(:paddle_billing)
+    ::Paddle::Subscription.expects(:cancel).with(id: subscription.processor_id, effective_from: "immediately")
+      .twice.returns(OpenStruct.new(status: "canceled"))
+
+    [{status: "paused", pause_starts_at: 1.day.ago}, {status: "past_due"}].each do |attributes|
+      subscription.update!(ends_at: nil, **attributes)
+      subscription.customer.owner.cancel_active_pay_subscriptions!
+      assert subscription.reload.ended?
+    end
+  end
+
+  test "deleting a user cancels paused and past due Paddle Classic subscriptions" do
+    subscription = pay_subscriptions(:paddle_classic)
+    Pay::PaddleClassic::Subscription.any_instance.stubs(:api_record).returns(::Paddle::Classic::User.new(state: "paused"))
+    ::Paddle::Classic::UsersResource.any_instance.expects(:cancel).with(subscription_id: subscription.processor_id).times(4)
+
+    # Syncs and webhooks can leave a past ends_at on subscriptions that are still running
+    ["paused", "past_due"].product([nil, 1.day.ago]).each do |status, ends_at|
+      subscription.update!(status: status, ends_at: ends_at)
+      subscription.customer.owner.cancel_active_pay_subscriptions!
+      assert_equal "canceled", subscription.reload.status
+    end
+  end
+
+  test "deleting a user skips Paddle subscriptions that are already canceled" do
+    pay_subscriptions(:paddle_billing).update!(status: "canceled", ends_at: 1.day.ago)
+    pay_subscriptions(:paddle_classic).update!(status: "canceled", ends_at: 1.day.ago)
+    ::Paddle::Subscription.expects(:cancel).never
+    ::Paddle::Classic::UsersResource.any_instance.expects(:cancel).never
+
+    pay_subscriptions(:paddle_billing).customer.owner.destroy!
+    pay_subscriptions(:paddle_classic).customer.owner.destroy!
+  end
+
   test "deleting a user still skips inactive subscriptions on other processors" do
     subscription = pay_subscriptions(:fake)
     subscription.update!(status: "past_due")

@@ -6,6 +6,17 @@ module Pay
       store_accessor :data, :paddle_update_url
       store_accessor :data, :paddle_cancel_url
 
+      TERMINAL_STATUSES = Pay.make_shareable(%w[canceled deleted])
+
+      # Paddle can resume a paused subscription or retry a past due payment after access has stopped.
+      # Canceling only leaves a subscription active until ends_at. With any other status, a past ends_at
+      # is left over from a sync or webhook and the subscription is still running in Paddle.
+      scope :cancelable, -> { where.not(status: ["active", *TERMINAL_STATUSES]).or(not_ended.where(status: "active")) }
+
+      def cancel_on_destroy?
+        (status == "active") ? !ended? : !TERMINAL_STATUSES.include?(status)
+      end
+
       def self.sync(subscription_id, object: nil, name: Pay.default_product_name)
         sync_with_retries do
           subscription = object || PaddleClassic.client.users.list(subscription_id: subscription_id).data.first
@@ -60,14 +71,17 @@ module Pay
 
       # Paddle subscriptions are canceled immediately, however we still want to give the user access to the end of the period they paid for
       def cancel(**options)
-        return if canceled?
+        return if canceled_in_paddle?
 
         ends_at = if on_trial?
           trial_ends_at
         elsif paused?
-          pause_starts_at
+          # Only `pause` sets pause_starts_at. Syncs set ends_at instead, and webhooks may set neither.
+          pause_starts_at || self.ends_at || Time.current
         else
-          Time.parse(api_record.next_payment.date)
+          # Paddle reports a scheduled pause as active without a next payment
+          record = api_record
+          Time.zone.parse(record.next_payment ? record.next_payment.date : record.paused_from)
         end
 
         PaddleClassic.client.users.cancel(subscription_id: processor_id)
@@ -148,8 +162,7 @@ module Pay
       # `cancel` sets ends_at for the grace period, but webhooks and syncs also leave it on subscriptions
       # that are still running in Paddle, so ends_at alone doesn't mean it was canceled there.
       def canceled_in_paddle?
-        return false unless canceled?
-        ["canceled", "deleted"].include?(status) || [nil, "deleted"].include?(api_record&.state)
+        TERMINAL_STATUSES.include?(status) || (canceled? && [nil, "deleted"].include?(api_record&.state))
       end
     end
   end
