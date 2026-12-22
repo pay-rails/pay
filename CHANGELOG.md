@@ -2,6 +2,9 @@
 
 ### Unreleased
 
+* Fix canceled Paddle Billing subscriptions still reporting `paused?` and `resumable?` when they were paused before being canceled.
+* Fix Paddle Classic `cancel_now!` doing nothing during the grace period. It now ends access immediately.
+
 ### 13.9.3
 
 * Destroying a billable owner now cancels Braintree subscriptions that are past due or pending. Destroying a Braintree customer or subscription record directly also attempts to cancel them.

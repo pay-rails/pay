@@ -26,11 +26,12 @@ class Pay::PaddleBilling::SubscriptionTest < ActiveSupport::TestCase
 
   test "paddle billing sync of a canceled subscription removes the customer's payment methods" do
     @pay_customer.payment_methods.create!(processor_id: "pm_paddle", payment_method_type: "card")
-    object = paddle_billing_subscription_event("status" => "canceled")
+    object = paddle_billing_subscription_event("status" => "canceled", "paused_at" => 1.day.ago.iso8601)
 
     subscription = Pay::PaddleBilling::Subscription.sync(object.id, object: object)
 
     assert_equal "canceled", subscription.status
+    refute subscription.paused?
     assert_empty @pay_customer.payment_methods.reload
   end
 
@@ -268,7 +269,7 @@ class Pay::PaddleBilling::SubscriptionTest < ActiveSupport::TestCase
 
   test "paddle billing cancel of a paused subscription cancels immediately" do
     pay_subscription = pay_subscriptions(:paddle_billing)
-    pay_subscription.update!(status: "paused", pause_starts_at: 1.day.ago)
+    pay_subscription.update!(status: "paused", pause_starts_at: 1.day.ago, pause_resumes_at: 10.days.from_now)
     ::Paddle::Subscription.expects(:update).never
     ::Paddle::Subscription.expects(:cancel).with(id: pay_subscription.processor_id, effective_from: "immediately").returns(
       ::Paddle::Subscription.new(status: "canceled", scheduled_change: nil)
@@ -277,6 +278,9 @@ class Pay::PaddleBilling::SubscriptionTest < ActiveSupport::TestCase
     pay_subscription.cancel
 
     assert_equal "canceled", pay_subscription.status
+    assert_nil pay_subscription.pause_resumes_at
+    refute pay_subscription.paused?
+    refute pay_subscription.resumable?
   end
 
   test "pay_processor is derived from the class namespace" do

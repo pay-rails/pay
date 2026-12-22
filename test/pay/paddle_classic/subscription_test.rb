@@ -40,6 +40,27 @@ class Pay::PaddleClassic::SubscriptionTest < ActiveSupport::TestCase
     assert_equal "canceled", subscription.status
   end
 
+  test "paddle classic cancel_now! on grace period ends access without canceling again" do
+    subscription = @pay_customer.subscription
+    subscription.update!(ends_at: 1.week.from_now)
+    ::Paddle::Classic::UsersResource.any_instance.expects(:cancel).never
+
+    subscription.cancel_now!
+
+    assert_equal "canceled", subscription.status
+    refute subscription.active?
+  end
+
+  test "paddle classic cancel_now! cancels a paused subscription with an ends_at in Paddle" do
+    subscription = @pay_customer.subscription
+    subscription.update!(status: "paused", ends_at: 1.week.from_now)
+    ::Paddle::Classic::UsersResource.any_instance.expects(:cancel).with(subscription_id: subscription.processor_id)
+
+    subscription.cancel_now!
+
+    assert_equal "canceled", subscription.status
+  end
+
   test "paddle classic wraps Paddle API errors in Pay::PaddleClassic::Error" do
     ::Paddle::Classic::UsersResource.any_instance.expects(:cancel).raises(::Paddle::Classic::Error, "Error 400: Your request was malformed.")
     error = assert_raises(Pay::PaddleClassic::Error) { @pay_customer.subscription.cancel_now! }
