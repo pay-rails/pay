@@ -42,6 +42,7 @@ class Pay::PaddleClassic::Webhooks::SubscriptionCancelledTest < ActiveSupport::T
 
     refute subscription.reload.active?
     assert_equal "canceled", subscription.status
+    assert_empty @pay_customer.payment_methods.reload
   end
 
   test "it sets trial_ends_at on subscription with trial" do
