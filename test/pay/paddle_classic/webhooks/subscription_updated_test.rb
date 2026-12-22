@@ -50,9 +50,11 @@ class Pay::PaddleClassic::Webhooks::SubscriptionUpdatedTest < ActiveSupport::Tes
     Pay::PaddleClassic::Webhooks::SubscriptionUpdated.new.call(@event)
     assert_nil subscription.reload.ends_at
 
-    subscription.update!(status: "active", ends_at: 1.week.from_now)
-    Pay::PaddleClassic::Webhooks::SubscriptionUpdated.new.call(@event)
-    assert subscription.reload.ends_at?
+    ["active", "canceled", "deleted"].each do |status|
+      subscription.update!(status: status, ends_at: 1.day.ago)
+      Pay::PaddleClassic::Webhooks::SubscriptionUpdated.new.call(@event)
+      refute subscription.reload.active?
+    end
   end
 
   test "subscription is updated with subscription status = deleted and on_trial? = false" do

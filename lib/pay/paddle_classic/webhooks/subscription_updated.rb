@@ -15,8 +15,8 @@ module Pay
             pay_subscription.status = "trialing"
             pay_subscription.trial_ends_at = Time.zone.parse(event["next_bill_date"])
           when "active"
-            # Canceling leaves the status active or canceled. With any other status, ends_at is left over from a trial or pause.
-            pay_subscription.ends_at = nil unless ["active", "canceled"].include?(pay_subscription.status)
+            # Canceling never leaves these statuses, so their ends_at is left over from a trial or pause
+            pay_subscription.ends_at = nil if ["trialing", "paused", "past_due"].include?(pay_subscription.status)
             pay_subscription.status = "active"
             pay_subscription.pause_starts_at = Time.zone.parse(event["paused_from"]) if event["paused_from"].present?
           else
