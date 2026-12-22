@@ -28,6 +28,18 @@ class Pay::Braintree::SubscriptionTest < ActiveSupport::TestCase
     assert_nil @subscription.trial_ends_at
   end
 
+  test "braintree cancel_now! on grace period cancels immediately" do
+    pay_subscription = pay_subscriptions(:braintree)
+    pay_subscription.update!(ends_at: 1.week.from_now)
+    assert pay_subscription.on_grace_period?
+
+    braintree_subscription = Object.new
+    ::Braintree::SubscriptionGateway.any_instance.expects(:cancel).with(pay_subscription.processor_id).returns(stub(subscription: braintree_subscription))
+    pay_subscription.expects(:sync!).with(object: braintree_subscription)
+
+    pay_subscription.cancel_now!
+  end
+
   test "braintree resume on grace period" do
     travel_to_cassette do
       @pay_customer.subscribe(trial_period_days: 14)

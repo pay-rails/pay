@@ -61,7 +61,7 @@ module Pay
       end
 
       def cancel_now!(**options)
-        return if canceled?
+        return if canceled? && ends_at.past?
 
         result = gateway.subscription.cancel(processor_id)
         sync!(object: result.subscription)

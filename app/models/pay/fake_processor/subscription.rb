@@ -17,7 +17,7 @@ module Pay
       end
 
       def cancel_now!(**options)
-        return if canceled?
+        return if canceled? && ends_at.past?
 
         ends_at = Time.current
         update(

@@ -29,6 +29,17 @@ class Pay::FakeProcessor::SubscriptionTest < ActiveSupport::TestCase
     assert_nil @subscription.trial_ends_at
   end
 
+  test "fake processor cancel_now! on grace period ends immediately" do
+    @subscription.cancel
+    assert @subscription.on_grace_period?
+
+    @subscription.cancel_now!
+
+    assert_equal "canceled", @subscription.status
+    assert @subscription.ended?
+    refute @subscription.active?
+  end
+
   test "fake processor on_grace_period?" do
     freeze_time do
       @subscription.cancel
