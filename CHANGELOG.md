@@ -2,6 +2,8 @@
 
 ### Unreleased
 
+* Destroying a billable owner now cancels Braintree subscriptions that are past due or pending. Destroying a Braintree customer or subscription record directly also attempts to cancel them.
+
 ### 13.9.2
 
 * Fix `cancel_now!` doing nothing on Braintree and fake processor subscriptions in their grace period. Deleting an owner now ends a Braintree subscription in its grace period immediately, as it already does for Stripe.

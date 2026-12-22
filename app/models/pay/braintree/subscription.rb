@@ -3,6 +3,15 @@ module Pay
     class Subscription < Pay::Subscription
       extend Pay::Sync
 
+      TERMINAL_STATUSES = Pay.make_shareable(%w[canceled expired])
+
+      # Braintree can still bill past due and pending subscriptions
+      scope :cancelable, -> { not_ended.where.not(status: TERMINAL_STATUSES) }
+
+      def cancel_on_destroy?
+        !ended? && !TERMINAL_STATUSES.include?(status)
+      end
+
       def self.sync(subscription_id, object: nil, name: nil)
         sync_with_retries do
           subscription = object || Pay.braintree_gateway.subscription.find(subscription_id)
@@ -172,7 +181,7 @@ module Pay
       # Syncing first records that, so only raise if the subscription is still running.
       def sync_cancellation!(result)
         sync!(object: result.subscription)
-        raise Pay::Braintree::Error, result unless result.success? || %w[canceled expired].include?(status)
+        raise Pay::Braintree::Error, result unless result.success? || TERMINAL_STATUSES.include?(status)
       end
 
       def would_change_billing_frequency?(plan)
