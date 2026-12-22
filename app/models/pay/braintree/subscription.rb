@@ -55,7 +55,7 @@ module Pay
         else
           gateway.subscription.update(processor_id, {number_of_billing_cycles: api_record.current_billing_cycle})
         end
-        sync!(object: result.subscription)
+        sync_cancellation!(result)
       rescue ::Braintree::BraintreeError => e
         raise Pay::Braintree::Error, e
       end
@@ -64,7 +64,7 @@ module Pay
         return if canceled? && ends_at.past?
 
         result = gateway.subscription.cancel(processor_id)
-        sync!(object: result.subscription)
+        sync_cancellation!(result)
       rescue ::Braintree::BraintreeError => e
         raise Pay::Braintree::Error, e
       end
@@ -166,6 +166,13 @@ module Pay
 
       def gateway
         Pay.braintree_gateway
+      end
+
+      # Braintree rejects canceling a subscription that has already ended there.
+      # Syncing first records that, so only raise if the subscription is still running.
+      def sync_cancellation!(result)
+        sync!(object: result.subscription)
+        raise Pay::Braintree::Error, result unless result.success? || %w[canceled expired].include?(status)
       end
 
       def would_change_billing_frequency?(plan)

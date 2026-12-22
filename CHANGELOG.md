@@ -2,6 +2,10 @@
 
 ### Unreleased
 
+* Fix `cancel_now!` doing nothing on Braintree and fake processor subscriptions in their grace period. Deleting an owner now ends a Braintree subscription in its grace period immediately, as it already does for Stripe.
+* Braintree `cancel` and `cancel_now!` raise `Pay::Braintree::Error` when Braintree rejects the cancellation instead of returning as if it had worked. This includes the cancellation of the old subscription when swapping between billing frequencies.
+* Fix Paddle Billing subscriptions keeping an old `pause_resumes_at` after they resume or a scheduled resume is removed, and store the resume date of a scheduled pause.
+
 ### 13.9.1
 
 * Fix `Pay::Currency.format` adding a trailing decimal zero (e.g., `$19.990`) when formatting `BigDecimal` amounts such as Stripe invoice `unit_amount_decimal`.

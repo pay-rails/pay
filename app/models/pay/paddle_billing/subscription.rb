@@ -23,6 +23,7 @@ module Pay
             metadata: subscription.custom_data,
             paddle_cancel_url: subscription.management_urls&.cancel,
             paddle_update_url: subscription.management_urls&.update_payment_method,
+            pause_resumes_at: nil,
             pause_starts_at: (subscription.paused_at ? Time.parse(subscription.paused_at) : nil),
             status: subscription.status
           }
@@ -42,7 +43,6 @@ module Pay
           when "active", "past_due"
             attributes[:trial_ends_at] = nil
             attributes[:pause_starts_at] = nil
-            attributes[:pause_resumes_at] = nil
             attributes[:ends_at] = nil
           end
 
@@ -51,6 +51,7 @@ module Pay
             attributes[:ends_at] = Time.parse(subscription.scheduled_change.effective_at)
           when "pause"
             attributes[:pause_starts_at] = Time.parse(subscription.scheduled_change.effective_at)
+            attributes[:pause_resumes_at] = Time.parse(subscription.scheduled_change.resume_at) if subscription.scheduled_change.resume_at
           when "resume"
             attributes[:pause_resumes_at] = Time.parse(subscription.scheduled_change.effective_at)
           end
@@ -131,7 +132,11 @@ module Pay
       # Pauses the subscription at the end of the current billing period
       def pause
         response = ::Paddle::Subscription.pause(id: processor_id)
-        update!(status: response.status, pause_starts_at: response.scheduled_change.effective_at)
+        update!(
+          status: response.status,
+          pause_starts_at: response.scheduled_change.effective_at,
+          pause_resumes_at: response.scheduled_change.resume_at
+        )
       rescue ::Paddle::ErrorGenerator => e
         raise Pay::PaddleBilling::Error, e
       end
@@ -180,7 +185,7 @@ module Pay
       # Paddle rejects changes to a subscription with a scheduled change
       def remove_scheduled_pause
         ::Paddle::Subscription.update(id: processor_id, scheduled_change: nil)
-        update!(pause_starts_at: nil)
+        update!(pause_starts_at: nil, pause_resumes_at: nil)
       end
     end
   end
