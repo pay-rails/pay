@@ -97,6 +97,28 @@ class Pay::PaddleBilling::SubscriptionTest < ActiveSupport::TestCase
     assert pay_subscription.resumable?
   end
 
+  test "paddle billing sync clears pause_resumes_at once the subscription is active again" do
+    resumes_at = 10.days.from_now.change(usec: 0)
+    paused = paddle_billing_subscription_event("status" => "paused", "paused_at" => 1.day.ago.iso8601, "scheduled_change" => {"action" => "resume", "effective_at" => resumes_at.iso8601, "resume_at" => nil})
+    pay_subscription = Pay::PaddleBilling::Subscription.sync(paused.id, object: paused)
+    assert_equal resumes_at, pay_subscription.pause_resumes_at
+
+    active = paddle_billing_subscription_event("status" => "active", "paused_at" => nil, "scheduled_change" => nil)
+    pay_subscription = Pay::PaddleBilling::Subscription.sync(active.id, object: active)
+
+    assert_nil pay_subscription.pause_resumes_at
+  end
+
+  test "paddle billing resume clears pause_resumes_at" do
+    pay_subscription = pay_subscriptions(:paddle_billing)
+    pay_subscription.update!(status: "paused", pause_starts_at: 1.day.ago, pause_resumes_at: 10.days.from_now)
+    ::Paddle::Subscription.expects(:resume).with(id: pay_subscription.processor_id, effective_from: "immediately")
+
+    pay_subscription.resume
+
+    assert_nil pay_subscription.pause_resumes_at
+  end
+
   test "paddle billing resume before the pause starts removes the scheduled pause" do
     pay_subscription = pay_subscriptions(:paddle_billing)
     pay_subscription.update!(pause_starts_at: 10.days.from_now)

@@ -42,6 +42,7 @@ module Pay
           when "active", "past_due"
             attributes[:trial_ends_at] = nil
             attributes[:pause_starts_at] = nil
+            attributes[:pause_resumes_at] = nil
             attributes[:ends_at] = nil
           end
 
@@ -151,7 +152,7 @@ module Pay
           ::Paddle::Subscription.resume(id: processor_id, effective_from: "immediately")
         end
 
-        update(ends_at: nil, status: :active, pause_starts_at: nil)
+        update(ends_at: nil, status: :active, pause_starts_at: nil, pause_resumes_at: nil)
       rescue ::Paddle::ErrorGenerator => e
         raise Pay::PaddleBilling::Error, e
       end
