@@ -36,6 +36,7 @@ module Pay
 
           case attributes[:status]
           when "canceled"
+            attributes[:pause_starts_at] = nil
             # Remove payment methods since customer cannot be reused after cancelling
             pay_customer.payment_methods.destroy_all
           when "trialing"
@@ -87,6 +88,7 @@ module Pay
           id: processor_id,
           effective_from: options.fetch(:effective_from, paused? ? "immediately" : "next_billing_period")
         )
+        self.pause_starts_at = self.pause_resumes_at = nil if response.status == "canceled"
         update(
           status: response.status,
           ends_at: response.scheduled_change&.effective_at || Time.current
