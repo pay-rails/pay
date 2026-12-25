@@ -2,6 +2,8 @@
 
 ### Unreleased
 
+* Fix Paddle Classic `refund!` refunding the customer's latest payment instead of the charge's own payment.
+
 ### 13.9.5
 
 * Destroying a billable owner now cancels Paddle Billing and Paddle Classic subscriptions that are paused or past due. Destroying a Paddle customer or subscription record directly also attempts to cancel them.
