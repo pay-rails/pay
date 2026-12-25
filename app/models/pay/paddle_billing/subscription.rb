@@ -66,7 +66,14 @@ module Pay
 
           # Update or create the subscription
           if (pay_subscription = find_by(customer: pay_customer, processor_id: subscription_id))
-            pay_subscription.with_lock { pay_subscription.update!(attributes) }
+            pay_subscription.with_lock do
+              # Paddle doesn't promise an order for items, so the first one may be an add-on. Keep following the current plan
+              if (plan_item = subscription.items&.find { |entry| entry.price.id == pay_subscription.processor_plan })
+                attributes[:processor_plan] = plan_item.price.id
+                attributes[:quantity] = plan_item.quantity
+              end
+              pay_subscription.update!(attributes)
+            end
             pay_subscription
           else
             create!(attributes.merge(customer: pay_customer, name: name, processor_id: subscription_id))
@@ -108,15 +115,11 @@ module Pay
         cancel(**options.merge(effective_from: "immediately"))
       end
 
+      # Changes the quantity of the plan's item. Other items on the subscription are kept
       def change_quantity(quantity, **options)
-        items = [{
-          price_id: processor_plan,
-          quantity: quantity
-        }]
-
-        ::Paddle::Subscription.update(
+        @api_record = ::Paddle::Subscription.update(
           id: processor_id,
-          items: items,
+          items: items_with_plan(quantity: quantity),
           proration_billing_mode: options.delete(:proration_billing_mode) || "prorated_immediately"
         )
         update(quantity: quantity)
@@ -172,25 +175,48 @@ module Pay
         raise Pay::PaddleBilling::Error, e
       end
 
+      # Replaces the plan's item. Other items on the subscription are kept
+      #
+      # Pass the complete list of items to change or remove add-ons at the same time:
+      # swap("pri_yearly", items: [{price_id: "pri_yearly", quantity: 1}])
       def swap(plan, **options)
         raise ArgumentError, "plan must be a string" unless plan.is_a?(String)
 
-        items = [{
-          price_id: plan,
-          quantity: quantity || 1
-        }]
+        items = options.delete(:items) || items_with_plan(plan: plan, quantity: quantity || 1)
 
-        ::Paddle::Subscription.update(
+        @api_record = ::Paddle::Subscription.update(
           id: processor_id,
           items: items,
           proration_billing_mode: options.delete(:proration_billing_mode) || "prorated_immediately"
         )
-        update(processor_plan: plan, ends_at: nil, status: :active)
+
+        # The webhook for this change may have been processed first and stored an add-on's quantity, so always write it
+        quantity_will_change!
+        plan_item = items.find { |item| item[:price_id] == plan }
+        update(processor_plan: plan, quantity: plan_item&.dig(:quantity) || quantity, ends_at: nil, status: :active)
       rescue ::Paddle::ErrorGenerator => e
         raise Pay::PaddleBilling::Error, e
       end
 
       private
+
+      # Paddle replaces the whole list of items on update and removes the ones left out,
+      # so read the current items and change only the plan's
+      def items_with_plan(quantity:, plan: nil)
+        # Only recurring items can be sent
+        items = ::Paddle::Subscription.retrieve(id: processor_id).items.to_a.reject { |item| item.recurring == false }
+        current = items.find { |item| item.price.id == processor_plan } || (items.first if items.one?)
+        raise Error, "Couldn't find #{processor_plan} in the subscription's items. Sync the subscription and try again." unless current
+
+        plan ||= current.price.id
+        items.filter_map do |item|
+          if item.equal?(current)
+            {price_id: plan, quantity: quantity}
+          elsif item.price.id != plan # Paddle rejects duplicate prices, so an add-on that becomes the plan is replaced by it
+            {price_id: item.price.id, quantity: item.quantity}
+          end
+        end
+      end
 
       # Paddle rejects changes to a subscription with a scheduled change
       def remove_scheduled_pause

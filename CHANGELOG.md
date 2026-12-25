@@ -2,6 +2,9 @@
 
 ### Unreleased
 
+* Fix Paddle Billing `change_quantity` and `swap` removing add-ons from the subscription. Both now read the current items from Paddle, which is one extra API request, and send the other items back unchanged. Pass `items:` to `swap` to send your own list, for example to drop an add-on or to change its billing interval along with the plan's.
+* Paddle Billing `sync` keeps following the subscription's current plan when Paddle lists an add-on first.
+
 ### 13.9.5
 
 * Destroying a billable owner now cancels Paddle Billing and Paddle Classic subscriptions that are paused or past due. Destroying a Paddle customer or subscription record directly also attempts to cancel them.

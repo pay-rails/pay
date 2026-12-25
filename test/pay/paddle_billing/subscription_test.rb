@@ -19,9 +19,149 @@ class Pay::PaddleBilling::SubscriptionTest < ActiveSupport::TestCase
   end
 
   test "paddle billing can swap plans" do
-    @pay_customer.subscription.swap("pri_01hdhgfz095acjty3988zjyz03")
-    assert_equal "pri_01hdhgfz095acjty3988zjyz03", @pay_customer.subscription.api_record.items.first.price.id
+    subscription = @pay_customer.subscription
+    subscription.swap("pri_01hdhgfz095acjty3988zjyz03")
+    assert_equal "pri_01hdhgfz095acjty3988zjyz03", subscription.api_record.items.first.price.id
     assert_equal "active", @pay_customer.subscription.status
+  end
+
+  test "paddle billing change_quantity keeps add-ons" do
+    pay_subscription = paddle_billing_subscription_with(["pri_seat", 1], ["pri_addon", 2])
+    expects_items_update([{price_id: "pri_seat", quantity: 5}, {price_id: "pri_addon", quantity: 2}])
+
+    pay_subscription.change_quantity(5)
+
+    assert_equal 5, pay_subscription.reload.quantity
+    assert_equal "pri_seat", pay_subscription.processor_plan
+  end
+
+  test "paddle billing swap keeps add-ons" do
+    pay_subscription = paddle_billing_subscription_with(["pri_seat", 5], ["pri_addon", 2])
+    expects_items_update([{price_id: "pri_new", quantity: 5}, {price_id: "pri_addon", quantity: 2}])
+
+    pay_subscription.swap("pri_new")
+
+    assert_equal "pri_new", pay_subscription.reload.processor_plan
+    assert_equal 5, pay_subscription.quantity
+  end
+
+  test "paddle billing change_quantity and swap send only the plan when there are no add-ons" do
+    pay_subscription = paddle_billing_subscription_with(["pri_seat", 1])
+
+    expects_items_update([{price_id: "pri_seat", quantity: 5}], proration_billing_mode: "do_not_bill")
+    pay_subscription.change_quantity(5, proration_billing_mode: "do_not_bill")
+
+    expects_items_update([{price_id: "pri_new", quantity: 5}])
+    pay_subscription.swap("pri_new")
+  end
+
+  test "paddle billing change_quantity and swap find the plan when an add-on is listed first" do
+    pay_subscription = paddle_billing_subscription_with(["pri_addon", 2], ["pri_seat", 1], plan: "pri_seat")
+
+    expects_items_update([{price_id: "pri_addon", quantity: 2}, {price_id: "pri_seat", quantity: 5}])
+    pay_subscription.change_quantity(5)
+
+    expects_items_update([{price_id: "pri_addon", quantity: 2}, {price_id: "pri_new", quantity: 5}])
+    pay_subscription.swap("pri_new")
+  end
+
+  test "paddle billing change_quantity doesn't send one-time items" do
+    pay_subscription = paddle_billing_subscription_with(["pri_seat", 1], ["pri_setup", 1, false], ["pri_addon", 2])
+    expects_items_update([{price_id: "pri_seat", quantity: 5}, {price_id: "pri_addon", quantity: 2}])
+
+    pay_subscription.change_quantity(5)
+  end
+
+  test "paddle billing change_quantity reads the items from Paddle instead of the cached api_record" do
+    pay_subscription = paddle_billing_subscription_with(["pri_seat", 1])
+    pay_subscription.api_record
+    ::Paddle::Subscription.stubs(:retrieve).with(id: pay_subscription.processor_id).returns(paddle_billing_items(["pri_seat", 1], ["pri_addon", 2]))
+    updated = paddle_billing_items(["pri_seat", 5], ["pri_addon", 2])
+    expects_items_update([{price_id: "pri_seat", quantity: 5}, {price_id: "pri_addon", quantity: 2}]).returns(updated)
+
+    pay_subscription.change_quantity(5)
+
+    assert_same updated, pay_subscription.api_record
+  end
+
+  test "paddle billing swap to an add-on's price replaces the add-on" do
+    pay_subscription = paddle_billing_subscription_with(["pri_seat", 5], ["pri_addon", 2], ["pri_other", 1])
+    expects_items_update([{price_id: "pri_addon", quantity: 5}, {price_id: "pri_other", quantity: 1}])
+
+    pay_subscription.swap("pri_addon")
+
+    assert_equal 5, pay_subscription.reload.quantity
+  end
+
+  test "paddle billing swap sends the items it is given" do
+    pay_subscription = paddle_billing_subscription_with(["pri_seat", 5], ["pri_addon", 2])
+    ::Paddle::Subscription.expects(:retrieve).never
+    expects_items_update([{price_id: "pri_yearly", quantity: 3}])
+
+    pay_subscription.swap("pri_yearly", items: [{price_id: "pri_yearly", quantity: 3}])
+
+    assert_equal "pri_yearly", pay_subscription.reload.processor_plan
+    assert_equal 3, pay_subscription.quantity
+  end
+
+  test "paddle billing change_quantity and swap use the only item when the stored plan is out of date" do
+    pay_subscription = paddle_billing_subscription_with(["pri_seat", 1], plan: "pri_old")
+    expects_items_update([{price_id: "pri_seat", quantity: 5}])
+    pay_subscription.change_quantity(5)
+
+    expects_items_update([{price_id: "pri_new", quantity: 5}])
+    pay_subscription.swap("pri_new")
+  end
+
+  test "paddle billing change_quantity and swap raise when the plan isn't one of several items" do
+    pay_subscription = paddle_billing_subscription_with(["pri_seat", 1], ["pri_addon", 2], plan: "pri_old")
+    ::Paddle::Subscription.expects(:update).never
+
+    assert_match "pri_old", assert_raises(Pay::PaddleBilling::Error) { pay_subscription.change_quantity(5) }.message
+    assert_match "pri_old", assert_raises(Pay::PaddleBilling::Error) { pay_subscription.swap("pri_new") }.message
+    assert_equal ["pri_old", 1], pay_subscription.reload.values_at(:processor_plan, :quantity)
+  end
+
+  test "paddle billing change_quantity and swap change nothing when the items can't be read" do
+    pay_subscription = pay_subscriptions(:paddle_billing)
+    ::Paddle::Subscription.expects(:retrieve).twice.raises(::Paddle::Errors::TooManyRequestsError.new({"error" => {"code" => "too_many_requests"}}, 429))
+    ::Paddle::Subscription.expects(:update).never
+
+    assert_raises(Pay::PaddleBilling::Error) { pay_subscription.change_quantity(5) }
+    assert_raises(Pay::PaddleBilling::Error) { pay_subscription.swap("pri_new") }
+    assert_equal ["pri_01hdksn8x95etgcxt1q80f8h1n", 1], pay_subscription.reload.values_at(:processor_plan, :quantity)
+  end
+
+  test "paddle billing swap keeps the plan's quantity when its webhook is processed first" do
+    pay_subscription = paddle_billing_subscription_with(["pri_seat", 5], ["pri_addon", 2])
+    # The new plan's item was created last, so Paddle may list it after the add-on
+    swapped = paddle_billing_items(["pri_addon", 2], ["pri_new", 5])
+    ::Paddle::Subscription.expects(:update).with do |params|
+      Pay::PaddleBilling::Subscription.sync(swapped.id, object: swapped)
+      params[:items] == [{price_id: "pri_new", quantity: 5}, {price_id: "pri_addon", quantity: 2}]
+    end
+
+    pay_subscription.swap("pri_new")
+
+    assert_equal ["pri_new", 5], pay_subscription.reload.values_at(:processor_plan, :quantity)
+  end
+
+  test "paddle billing sync follows the current plan when an add-on is listed first" do
+    pay_subscription = paddle_billing_subscription_with(["pri_seat", 1], ["pri_addon", 2])
+    object = paddle_billing_items(["pri_addon", 2], ["pri_seat", 5])
+
+    Pay::PaddleBilling::Subscription.sync(object.id, object: object)
+
+    assert_equal ["pri_seat", 5], pay_subscription.reload.values_at(:processor_plan, :quantity)
+  end
+
+  test "paddle billing sync uses the first item when the current plan is gone" do
+    pay_subscription = paddle_billing_subscription_with(["pri_seat", 1], ["pri_addon", 2])
+    object = paddle_billing_items(["pri_new", 3], ["pri_addon", 2])
+
+    Pay::PaddleBilling::Subscription.sync(object.id, object: object)
+
+    assert_equal ["pri_new", 3], pay_subscription.reload.values_at(:processor_plan, :quantity)
   end
 
   test "paddle billing sync of a canceled subscription removes the customer's payment methods" do
@@ -189,7 +329,7 @@ class Pay::PaddleBilling::SubscriptionTest < ActiveSupport::TestCase
   end
 
   test "paddle billing swap wraps Paddle API errors in Pay::PaddleBilling::Error" do
-    pay_subscription = pay_subscriptions(:paddle_billing)
+    pay_subscription = paddle_billing_subscription_with(["pri_seat", 1])
     ::Paddle::Subscription.expects(:update).raises(::Paddle::Errors::BadRequestError.new({"error" => {"code" => "subscription_locked", "detail" => "Subscription is locked"}}, 400))
 
     error = assert_raises(Pay::PaddleBilling::Error) { pay_subscription.swap("pri_01hdhgfz095acjty3988zjyz03") }
@@ -290,6 +430,25 @@ class Pay::PaddleBilling::SubscriptionTest < ActiveSupport::TestCase
   end
 
   private
+
+  # Items are [price, quantity] or [price, quantity, recurring]
+  def paddle_billing_items(*items)
+    items = items.map { |price, quantity, recurring = true| {"price" => {"id" => price}, "quantity" => quantity, "recurring" => recurring, "status" => "active"} }
+    paddle_billing_subscription_event("id" => pay_subscriptions(:paddle_billing).processor_id, "items" => items)
+  end
+
+  # The subscription as Pay stores it, with Paddle returning the given items
+  def paddle_billing_subscription_with(*items, plan: items.first.first)
+    quantity = items.find { |price, _| price == plan }&.second || 1
+    pay_subscriptions(:paddle_billing).tap do |pay_subscription|
+      pay_subscription.update!(processor_plan: plan, quantity: quantity)
+      ::Paddle::Subscription.stubs(:retrieve).with(id: pay_subscription.processor_id).returns(paddle_billing_items(*items))
+    end
+  end
+
+  def expects_items_update(items, proration_billing_mode: "prorated_immediately")
+    ::Paddle::Subscription.expects(:update).with(id: pay_subscriptions(:paddle_billing).processor_id, items: items, proration_billing_mode: proration_billing_mode)
+  end
 
   def paddle_billing_subscription_event(**data)
     paddle_billing_event("subscription.created", overrides: {"data" => data.stringify_keys.merge("customer_id" => @pay_customer.processor_id)})
