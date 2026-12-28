@@ -206,12 +206,13 @@ class Pay::PaddleBilling::SubscriptionTest < ActiveSupport::TestCase
   end
 
   test "paddle billing sync corrects a stored plan that is a marked add-on" do
-    pay_subscription = paddle_billing_subscription_with(["pri_addon", 2], plan: "pri_addon")
-    object = paddle_billing_items(["pri_addon", 2, true, {"pay_addon" => "true"}], ["pri_seat", 5])
+    addon = ["pri_addon", 2, true, {"pay_addon" => "true"}]
+    pay_subscription = paddle_billing_subscription_with(addon, ["pri_new", 5])
+    late = paddle_billing_items(addon, ["pri_old", 3])
 
-    Pay::PaddleBilling::Subscription.sync(object.id, object: object)
+    Pay::PaddleBilling::Subscription.sync(late.id, object: late)
 
-    assert_equal ["pri_seat", 5], pay_subscription.reload.values_at(:processor_plan, :quantity)
+    assert_equal ["pri_new", 5], pay_subscription.reload.values_at(:processor_plan, :quantity)
   end
 
   test "paddle billing sync uses the first item when every item is a marked add-on" do

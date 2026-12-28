@@ -34,15 +34,16 @@ automatically create the subscription for you.
 ### Add-ons
 
 Paddle doesn't tell plans and add-ons apart, or promise an order for a subscription's items. If you
-sell add-ons, set this custom data on each add-on's price in Paddle, so Pay doesn't use it as the
-subscription's `processor_plan`:
+sell add-ons, set this custom data on each add-on's price in Paddle. Pay then uses another item as the
+subscription's `processor_plan`, unless every item is marked:
 
 ```json
 {"pay_addon": true}
 ```
 
 Mark prices before selling them. A subscription's items keep a copy of the price from when it was
-added, so for existing subscriptions you may need to update `processor_plan` yourself.
+added, so for existing subscriptions you may need to update `processor_plan` and `quantity` yourself.
+Don't mark a price that you also sell as a plan or `swap` to.
 
 ## Configuration
 

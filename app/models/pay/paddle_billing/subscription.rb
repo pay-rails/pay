@@ -25,7 +25,7 @@ module Pay
 
           # Webhooks can arrive late or out of order. If the stored plan isn't in this one, read the current items
           # from Paddle so an old event can't make an add-on the plan
-          if object && (plan = where(customer: pay_customer, processor_id: subscription_id).pick(:processor_plan)) && subscription.items&.none? { |entry| entry.price.id == plan }
+          if object && (plan = where(customer: pay_customer, processor_id: subscription_id).pick(:processor_plan)) && without_add_ons(subscription.items.to_a).none? { |entry| entry.price.id == plan }
             subscription = ::Paddle::Subscription.retrieve(id: subscription_id)
           end
 
