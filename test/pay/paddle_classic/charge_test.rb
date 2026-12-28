@@ -24,16 +24,36 @@ class Pay::PaddleClassic::ChargeTest < ActiveSupport::TestCase
     charge.refund!
   end
 
+  test "paddle classic refunds the charge's own payment, not the latest one" do
+    charge = create_charge(processor_id: "11018517")
+    ::Paddle::Classic::PaymentsResource.any_instance.stubs(:list).with(subscription_id: "3576390", is_paid: 1).returns(stub(total: 2, data: [{id: 11018517}, {id: 11018600}]))
+    ::Paddle::Classic::PaymentsResource.any_instance.expects(:refund).with(order_id: 11018517, amount: 1.19)
+    charge.refund!
+  end
+
+  test "paddle classic looks up payments on the charge's own subscription" do
+    subscription = @pay_customer.subscriptions.create!(name: "other", processor_id: "123", processor_plan: "594470", status: "active")
+    charge = create_charge(processor_id: "11018517", subscription: subscription)
+    ::Paddle::Classic::PaymentsResource.any_instance.stubs(:list).with { |params| params[:subscription_id] == "123" }.returns(stub(total: 1, data: [{id: 11018517}]))
+    ::Paddle::Classic::PaymentsResource.any_instance.expects(:refund).with(order_id: 11018517, amount: 1.19)
+    assert_equal 11018517, charge.api_record[:id]
+    charge.refund!
+  end
+
   test "paddle classic cannot refund a transaction without payment" do
     charge = create_charge(processor_id: "does-not-exist")
-    assert_raises(Pay::PaddleClassic::Error) { charge.refund! }
+    ::Paddle::Classic::PaymentsResource.any_instance.expects(:refund).never
+    error = assert_raises(Pay::PaddleClassic::Error) { charge.refund! }
+    assert_equal "Payment not found", error.message
+    assert_nil charge.reload.amount_refunded
   end
 
   private
 
-  def create_charge(processor_id:)
+  def create_charge(processor_id:, subscription: nil)
     @pay_customer.charges.create!(
       processor_id: processor_id,
+      subscription: subscription,
       amount: 119,
       payment_method_type: "card",
       paddle_receipt_url: "https://my.paddle.com/receipt/15124577-11018517/57042319-chre8cc6b3d11d5-1696e10c7c",
