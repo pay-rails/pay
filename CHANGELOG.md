@@ -2,6 +2,8 @@
 
 ### Unreleased
 
+### 13.10.0
+
 * Fix Paddle Billing `change_quantity` and `swap` removing add-ons from the subscription. Both now read the current items from Paddle, which is one extra API request, and send the other items back unchanged. Pass `items:` to `swap` to send your own list, for example to drop an add-on or to change its billing interval along with the plan's.
 * Paddle Billing `swap` keeps the plan's quantity from Paddle instead of the one stored in the database, which may be out of date.
 * Paddle Billing `sync` keeps following the subscription's current plan when Paddle lists an add-on first. If a webhook doesn't include that plan, it reads the current items from Paddle, so a late webhook can't make an add-on the plan.
