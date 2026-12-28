@@ -23,8 +23,8 @@ module Pay
           subscription = object || ::Paddle::Subscription.retrieve(id: subscription_id)
           return unless (pay_customer = find_pay_customer(subscription.customer_id))
 
-          # Webhooks can arrive late or out of order. If the stored plan isn't in this one, read the current items
-          # from Paddle so an old event can't make an add-on the plan
+          # Webhooks can arrive late or out of order. If the stored plan isn't in this one, or is a marked add-on,
+          # read the current items from Paddle so an old event can't store the wrong plan
           if object && (plan = where(customer: pay_customer, processor_id: subscription_id).pick(:processor_plan)) && without_add_ons(subscription.items.to_a).none? { |entry| entry.price.id == plan }
             subscription = ::Paddle::Subscription.retrieve(id: subscription_id)
           end
@@ -87,7 +87,8 @@ module Pay
         end
       end
 
-      # Paddle has no field that tells add-ons from plans, so apps mark add-on prices with pay_addon in their custom data
+      # Paddle has no field that tells add-ons from plans, so apps mark add-on prices with pay_addon in their custom data.
+      # A subscription still needs a plan, so when every item is marked they're all returned
       def self.without_add_ons(items)
         items.reject { |item| item.price.custom_data&.pay_addon.to_s == "true" }.presence || items
       end
