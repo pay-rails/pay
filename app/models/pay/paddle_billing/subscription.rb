@@ -187,6 +187,8 @@ module Pay
           ::Paddle::Subscription.resume(id: processor_id, effective_from: "immediately")
           update(ends_at: nil, status: :active, pause_starts_at: nil, pause_resumes_at: nil)
         end
+
+        true
       rescue ::Paddle::ErrorGenerator => e
         raise Pay::PaddleBilling::Error, e
       end
@@ -245,8 +247,8 @@ module Pay
 
       # Paddle rejects changes to a subscription with a scheduled change
       def remove_scheduled_change
-        ::Paddle::Subscription.update(id: processor_id, scheduled_change: nil)
-        update!(ends_at: nil, pause_starts_at: nil, pause_resumes_at: nil)
+        response = ::Paddle::Subscription.update(id: processor_id, scheduled_change: nil)
+        update!(status: response.status, ends_at: nil, pause_starts_at: nil, pause_resumes_at: nil)
       end
     end
   end

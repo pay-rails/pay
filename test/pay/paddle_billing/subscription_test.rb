@@ -351,7 +351,7 @@ class Pay::PaddleBilling::SubscriptionTest < ActiveSupport::TestCase
   test "paddle billing cancel with a scheduled pause clears pause_resumes_at" do
     pay_subscription = pay_subscriptions(:paddle_billing)
     pay_subscription.update!(pause_starts_at: 10.days.from_now, pause_resumes_at: 40.days.from_now)
-    ::Paddle::Subscription.expects(:update).with(id: pay_subscription.processor_id, scheduled_change: nil)
+    ::Paddle::Subscription.expects(:update).with(id: pay_subscription.processor_id, scheduled_change: nil).returns(::Paddle::Subscription.new(status: "active"))
     ::Paddle::Subscription.expects(:cancel).returns(
       ::Paddle::Subscription.new(status: "active", scheduled_change: {action: "cancel", effective_at: 10.days.from_now.iso8601})
     )
@@ -374,7 +374,7 @@ class Pay::PaddleBilling::SubscriptionTest < ActiveSupport::TestCase
   test "paddle billing resume before the pause starts removes the scheduled pause" do
     pay_subscription = pay_subscriptions(:paddle_billing)
     pay_subscription.update!(pause_starts_at: 10.days.from_now)
-    ::Paddle::Subscription.expects(:update).with(id: pay_subscription.processor_id, scheduled_change: nil)
+    ::Paddle::Subscription.expects(:update).with(id: pay_subscription.processor_id, scheduled_change: nil).returns(::Paddle::Subscription.new(status: "active"))
     ::Paddle::Subscription.expects(:resume).never
 
     pay_subscription.resume
@@ -389,7 +389,7 @@ class Pay::PaddleBilling::SubscriptionTest < ActiveSupport::TestCase
     pay_subscription = pay_subscriptions(:paddle_billing)
     pay_subscription.update!(ends_at: 10.days.from_now)
     assert pay_subscription.resumable?
-    ::Paddle::Subscription.expects(:update).with(id: pay_subscription.processor_id, scheduled_change: nil)
+    ::Paddle::Subscription.expects(:update).with(id: pay_subscription.processor_id, scheduled_change: nil).returns(::Paddle::Subscription.new(status: "active"))
     ::Paddle::Subscription.expects(:resume).never
 
     pay_subscription.resume
@@ -401,16 +401,30 @@ class Pay::PaddleBilling::SubscriptionTest < ActiveSupport::TestCase
 
   test "paddle billing resume of a scheduled cancellation or pause keeps the status" do
     pay_subscription = pay_subscriptions(:paddle_billing)
-    ::Paddle::Subscription.stubs(:update)
     ::Paddle::Subscription.expects(:resume).never
 
     [["trialing", :ends_at], ["trialing", :pause_starts_at], ["past_due", :ends_at]].each do |status, scheduled|
       pay_subscription.update!(:status => status, scheduled => 10.days.from_now)
-      pay_subscription.resume
+      ::Paddle::Subscription.stubs(:update).returns(::Paddle::Subscription.new(status: status))
+
+      assert_equal true, pay_subscription.resume
 
       assert_equal status, pay_subscription.reload.status
       assert_nil pay_subscription.public_send(scheduled)
     end
+  end
+
+  # Pay 12.1 and older stored a scheduled pause as already paused
+  test "paddle billing resume of a scheduled pause stored as paused only removes the scheduled pause" do
+    pay_subscription = pay_subscriptions(:paddle_billing)
+    pay_subscription.update!(status: "paused", pause_starts_at: 10.days.from_now)
+    ::Paddle::Subscription.expects(:update).with(id: pay_subscription.processor_id, scheduled_change: nil).returns(::Paddle::Subscription.new(status: "active"))
+    ::Paddle::Subscription.expects(:resume).never
+
+    pay_subscription.resume
+
+    assert_equal "active", pay_subscription.reload.status
+    refute pay_subscription.paused?
   end
 
   test "paddle billing resume raises once the subscription has ended" do
@@ -437,7 +451,7 @@ class Pay::PaddleBilling::SubscriptionTest < ActiveSupport::TestCase
     pay_subscription = pay_subscriptions(:paddle_billing)
     pay_subscription.update!(status: "paused", pause_starts_at: 1.day.ago, ends_at: 10.days.from_now)
     calls = sequence("calls")
-    ::Paddle::Subscription.expects(:update).with(id: pay_subscription.processor_id, scheduled_change: nil).in_sequence(calls)
+    ::Paddle::Subscription.expects(:update).with(id: pay_subscription.processor_id, scheduled_change: nil).in_sequence(calls).returns(::Paddle::Subscription.new(status: "paused"))
     ::Paddle::Subscription.expects(:resume).with(id: pay_subscription.processor_id, effective_from: "immediately").in_sequence(calls)
 
     pay_subscription.resume
@@ -480,7 +494,7 @@ class Pay::PaddleBilling::SubscriptionTest < ActiveSupport::TestCase
     pay_subscription = pay_subscriptions(:paddle_billing)
     pay_subscription.update!(pause_starts_at: 10.days.from_now)
     ends_at = 10.days.from_now.change(usec: 0)
-    ::Paddle::Subscription.expects(:update).with(id: pay_subscription.processor_id, scheduled_change: nil)
+    ::Paddle::Subscription.expects(:update).with(id: pay_subscription.processor_id, scheduled_change: nil).returns(::Paddle::Subscription.new(status: "active"))
     ::Paddle::Subscription.expects(:cancel).with(id: pay_subscription.processor_id, effective_from: "next_billing_period").returns(
       ::Paddle::Subscription.new(status: "active", scheduled_change: {action: "cancel", effective_at: ends_at.iso8601})
     )
@@ -497,7 +511,7 @@ class Pay::PaddleBilling::SubscriptionTest < ActiveSupport::TestCase
   test "paddle billing cancel_now! with a scheduled pause removes the pause and cancels immediately" do
     pay_subscription = pay_subscriptions(:paddle_billing)
     pay_subscription.update!(pause_starts_at: 10.days.from_now)
-    ::Paddle::Subscription.expects(:update).with(id: pay_subscription.processor_id, scheduled_change: nil)
+    ::Paddle::Subscription.expects(:update).with(id: pay_subscription.processor_id, scheduled_change: nil).returns(::Paddle::Subscription.new(status: "active"))
     ::Paddle::Subscription.expects(:cancel).with(id: pay_subscription.processor_id, effective_from: "immediately").returns(
       ::Paddle::Subscription.new(status: "canceled", scheduled_change: nil)
     )
