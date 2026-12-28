@@ -385,6 +385,68 @@ class Pay::PaddleBilling::SubscriptionTest < ActiveSupport::TestCase
     assert pay_subscription.active?
   end
 
+  test "paddle billing resume during the grace period removes the scheduled cancellation" do
+    pay_subscription = pay_subscriptions(:paddle_billing)
+    pay_subscription.update!(ends_at: 10.days.from_now)
+    assert pay_subscription.resumable?
+    ::Paddle::Subscription.expects(:update).with(id: pay_subscription.processor_id, scheduled_change: nil)
+    ::Paddle::Subscription.expects(:resume).never
+
+    pay_subscription.resume
+
+    refute pay_subscription.reload.canceled?
+    assert_equal "active", pay_subscription.status
+    travel_to(11.days.from_now) { assert pay_subscription.active? }
+  end
+
+  test "paddle billing resume of a scheduled cancellation or pause keeps the status" do
+    pay_subscription = pay_subscriptions(:paddle_billing)
+    ::Paddle::Subscription.stubs(:update)
+    ::Paddle::Subscription.expects(:resume).never
+
+    [["trialing", :ends_at], ["trialing", :pause_starts_at], ["past_due", :ends_at]].each do |status, scheduled|
+      pay_subscription.update!(:status => status, scheduled => 10.days.from_now)
+      pay_subscription.resume
+
+      assert_equal status, pay_subscription.reload.status
+      assert_nil pay_subscription.public_send(scheduled)
+    end
+  end
+
+  test "paddle billing resume raises once the subscription has ended" do
+    pay_subscription = pay_subscriptions(:paddle_billing)
+    pay_subscription.update!(status: "canceled", ends_at: 1.second.ago)
+    ::Paddle::Subscription.expects(:update).never
+    ::Paddle::Subscription.expects(:resume).never
+
+    refute pay_subscription.resumable?
+    assert_raises(Pay::Error) { pay_subscription.resume }
+  end
+
+  test "paddle billing resume keeps the scheduled cancellation if Paddle rejects the change" do
+    pay_subscription = pay_subscriptions(:paddle_billing)
+    pay_subscription.update!(ends_at: 10.days.from_now)
+    ::Paddle::Subscription.expects(:update).raises(::Paddle::Errors::BadRequestError.new({"error" => {"code" => "subscription_locked", "detail" => "Subscription is locked"}}, 400))
+
+    assert_raises(Pay::PaddleBilling::Error) { pay_subscription.resume }
+
+    assert pay_subscription.reload.on_grace_period?
+  end
+
+  test "paddle billing resume of a paused subscription with a scheduled cancellation removes it and resumes" do
+    pay_subscription = pay_subscriptions(:paddle_billing)
+    pay_subscription.update!(status: "paused", pause_starts_at: 1.day.ago, ends_at: 10.days.from_now)
+    calls = sequence("calls")
+    ::Paddle::Subscription.expects(:update).with(id: pay_subscription.processor_id, scheduled_change: nil).in_sequence(calls)
+    ::Paddle::Subscription.expects(:resume).with(id: pay_subscription.processor_id, effective_from: "immediately").in_sequence(calls)
+
+    pay_subscription.resume
+
+    refute pay_subscription.canceled?
+    refute pay_subscription.paused?
+    assert pay_subscription.active?
+  end
+
   test "paddle billing resume after the pause starts resumes immediately" do
     pay_subscription = pay_subscriptions(:paddle_billing)
     pay_subscription.update!(status: "paused", pause_starts_at: 1.day.ago)

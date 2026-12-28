@@ -6,6 +6,8 @@
 * Paddle Billing `swap` keeps the plan's quantity from Paddle instead of the one stored in the database, which may be out of date.
 * Paddle Billing `sync` keeps following the subscription's current plan when Paddle lists an add-on first. If a webhook doesn't include that plan, it reads the current items from Paddle, so a late webhook can't make an add-on the plan.
 * Paddle Billing add-on prices can be marked with `{"pay_addon": true}` in their custom data in Paddle, so Pay doesn't pick them as the subscription's plan when it has other items.
+* Paddle Billing `resume` now works during the grace period of a canceled subscription, as it does for Stripe, Braintree and Lemon Squeezy. It removes the scheduled cancellation, and `resumable?` returns true until the subscription ends.
+* Paddle Billing `resume` no longer changes a trial with a scheduled pause to `active`.
 * Fix Paddle Classic `refund!` refunding the customer's latest payment instead of the charge's own payment.
 
 ### 13.9.5
