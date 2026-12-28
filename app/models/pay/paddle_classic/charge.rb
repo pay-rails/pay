@@ -16,7 +16,9 @@ module Pay
         payment = find_payment(is_paid: 1)
         raise Error, "Payment not found" unless payment
 
-        PaddleClassic.client.payments.refund(order_id: payment[:id], amount: amount_to_refund / 100.0)
+        # Refunds take the order ID (like 150932-28438776), which the payment only has in its receipt URL
+        order_id = payment[:receipt_url][%r{/receipt/([^/]+)}, 1]
+        PaddleClassic.client.payments.refund(order_id: order_id, amount: amount_to_refund / 100.0)
         update(amount_refunded: amount_to_refund)
       rescue ::Paddle::Classic::Error => e
         raise Pay::PaddleClassic::Error, e

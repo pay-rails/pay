@@ -7,6 +7,7 @@
 * Paddle Billing `sync` keeps following the subscription's current plan when Paddle lists an add-on first. If a webhook doesn't include that plan, it reads the current items from Paddle, so a late webhook can't make an add-on the plan.
 * Paddle Billing add-on prices can be marked with `{"pay_addon": true}` in their custom data in Paddle, so Pay doesn't pick them as the subscription's plan when it has other items.
 * Fix Paddle Classic `refund!` refunding the customer's latest payment instead of the charge's own payment.
+* Fix Paddle Classic `refund!` failing with "The transaction can no longer be refunded". It sent the payment ID instead of the order ID Paddle expects.
 
 ### 13.9.5
 
