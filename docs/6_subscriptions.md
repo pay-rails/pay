@@ -304,6 +304,15 @@ With Stripe, swapping to a price with a different interval (like monthly to year
 @user.payment_processor.subscription.swap("yearly", billing_cycle_anchor: "unchanged")
 ```
 
+With Paddle Billing, swapping keeps the other items on the subscription, such as add-ons. Paddle requires all of them to have the same billing interval, so when that changes, pass the complete list of `items`. Items you leave out are removed:
+
+```ruby
+@user.payment_processor.subscription.swap("pri_yearly", items: [
+  {price_id: "pri_yearly", quantity: 5},
+  {price_id: "pri_addon_yearly", quantity: 1}
+])
+```
+
 Braintree does not allow this via their API, so we cancel and create a new subscription for you (including proration discount).
 
 #### Resume a Subscription
