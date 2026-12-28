@@ -108,7 +108,7 @@ module Pay
       def cancel(**options)
         return if ended? || (canceled? && options[:effective_from] != "immediately")
 
-        remove_scheduled_pause if will_pause?
+        remove_scheduled_change if will_pause?
 
         response = ::Paddle::Subscription.cancel(
           id: processor_id,
@@ -170,22 +170,25 @@ module Pay
       end
 
       def resumable?
-        paused?
+        on_grace_period? || paused?
       end
 
+      # Resumes a subscription that is paused, or that is set to cancel or pause in the future
       def resume
         unless resumable?
-          raise Error, "You can only resume paused subscriptions."
+          raise Error, "You can only resume subscriptions that are paused or within their grace period."
         end
+
+        # A scheduled cancel or pause hasn't changed the status yet, so a trial stays a trial
+        remove_scheduled_change if on_grace_period?
 
         # Paddle Billing API only allows "resuming" subscriptions when they are paused
-        if will_pause?
-          remove_scheduled_pause
-        else
+        if paused?
           ::Paddle::Subscription.resume(id: processor_id, effective_from: "immediately")
+          update(ends_at: nil, status: :active, pause_starts_at: nil, pause_resumes_at: nil)
         end
 
-        update(ends_at: nil, status: :active, pause_starts_at: nil, pause_resumes_at: nil)
+        true
       rescue ::Paddle::ErrorGenerator => e
         raise Pay::PaddleBilling::Error, e
       end
@@ -243,9 +246,9 @@ module Pay
       end
 
       # Paddle rejects changes to a subscription with a scheduled change
-      def remove_scheduled_pause
-        ::Paddle::Subscription.update(id: processor_id, scheduled_change: nil)
-        update!(pause_starts_at: nil, pause_resumes_at: nil)
+      def remove_scheduled_change
+        response = ::Paddle::Subscription.update(id: processor_id, scheduled_change: nil)
+        update!(status: response.status, ends_at: nil, pause_starts_at: nil, pause_resumes_at: nil)
       end
     end
   end

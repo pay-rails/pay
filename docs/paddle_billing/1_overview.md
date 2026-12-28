@@ -5,7 +5,7 @@ from Paddle Classic. This guide will help you get started with implementing it i
 Rails application.
 
 * Checkout only happens via iFrame or hosted page
-* Cancelling a subscription cannot be resumed
+* A canceled subscription can be resumed until it ends, but not after that
 * Payment methods can only be updated while a subscription is active
 
 ## Creating Customers
