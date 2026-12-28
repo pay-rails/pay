@@ -23,6 +23,12 @@ module Pay
           subscription = object || ::Paddle::Subscription.retrieve(id: subscription_id)
           return unless (pay_customer = find_pay_customer(subscription.customer_id))
 
+          # Webhooks can arrive late or out of order. If the stored plan isn't in this one, read the current items
+          # from Paddle so an old event can't make an add-on the plan
+          if object && (plan = where(customer: pay_customer, processor_id: subscription_id).pick(:processor_plan)) && subscription.items&.none? { |entry| entry.price.id == plan }
+            subscription = ::Paddle::Subscription.retrieve(id: subscription_id)
+          end
+
           attributes = {
             current_period_end: subscription.current_billing_period&.ends_at,
             current_period_start: subscription.current_billing_period&.starts_at,
@@ -117,12 +123,15 @@ module Pay
 
       # Changes the quantity of the plan's item. Other items on the subscription are kept
       def change_quantity(quantity, **options)
+        items, plan_item = current_items
+        plan = plan_item.price.id
+
         @api_record = ::Paddle::Subscription.update(
           id: processor_id,
-          items: items_with_plan(quantity: quantity),
+          items: replace_plan_item(items, plan_item, plan: plan, quantity: quantity),
           proration_billing_mode: options.delete(:proration_billing_mode) || "prorated_immediately"
         )
-        update(quantity: quantity)
+        update(processor_plan: plan, quantity: quantity)
       rescue ::Paddle::ErrorGenerator => e
         raise Pay::PaddleBilling::Error, e
       end
@@ -182,7 +191,12 @@ module Pay
       def swap(plan, **options)
         raise ArgumentError, "plan must be a string" unless plan.is_a?(String)
 
-        items = options.delete(:items) || items_with_plan(plan: plan, quantity: quantity || 1)
+        if (items = options.delete(:items)&.map(&:symbolize_keys))
+          raise ArgumentError, "items must include #{plan}" unless items.any? { |item| item[:price_id] == plan }
+        else
+          items, plan_item = current_items
+          items = replace_plan_item(items, plan_item, plan: plan, quantity: plan_item.quantity)
+        end
 
         @api_record = ::Paddle::Subscription.update(
           id: processor_id,
@@ -192,25 +206,28 @@ module Pay
 
         # The webhook for this change may have been processed first and stored an add-on's quantity, so always write it
         quantity_will_change!
-        plan_item = items.find { |item| item[:price_id] == plan }
-        update(processor_plan: plan, quantity: plan_item&.dig(:quantity) || quantity, ends_at: nil, status: :active)
+        new_quantity = items.find { |item| item[:price_id] == plan }[:quantity] || quantity
+        update(processor_plan: plan, quantity: new_quantity, ends_at: nil, status: :active)
       rescue ::Paddle::ErrorGenerator => e
         raise Pay::PaddleBilling::Error, e
       end
 
       private
 
-      # Paddle replaces the whole list of items on update and removes the ones left out,
-      # so read the current items and change only the plan's
-      def items_with_plan(quantity:, plan: nil)
+      # The subscription's items in Paddle and the one that is the plan
+      def current_items
         # Only recurring items can be sent
         items = ::Paddle::Subscription.retrieve(id: processor_id).items.to_a.reject { |item| item.recurring == false }
-        current = items.find { |item| item.price.id == processor_plan } || (items.first if items.one?)
-        raise Error, "Couldn't find #{processor_plan} in the subscription's items. Sync the subscription and try again." unless current
+        plan_item = items.find { |item| item.price.id == processor_plan } || (items.first if items.one?)
+        raise Error, "Couldn't find #{processor_plan} in the subscription's items. Sync the subscription and try again." unless plan_item
 
-        plan ||= current.price.id
+        [items, plan_item]
+      end
+
+      # Paddle replaces the whole list of items on update and removes the ones left out, so send the others back
+      def replace_plan_item(items, plan_item, plan:, quantity:)
         items.filter_map do |item|
-          if item.equal?(current)
+          if item.equal?(plan_item)
             {price_id: plan, quantity: quantity}
           elsif item.price.id != plan # Paddle rejects duplicate prices, so an add-on that becomes the plan is replaced by it
             {price_id: item.price.id, quantity: item.quantity}
