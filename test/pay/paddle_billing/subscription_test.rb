@@ -197,7 +197,7 @@ class Pay::PaddleBilling::SubscriptionTest < ActiveSupport::TestCase
   end
 
   test "paddle billing sync creates the subscription with the plan when a marked add-on is listed first" do
-    pay_subscriptions(:paddle_billing).destroy!
+    pay_subscriptions(:paddle_billing).delete
     object = paddle_billing_items(["pri_addon", 2, true, {"pay_addon" => true}], ["pri_seat", 5])
 
     pay_subscription = Pay::PaddleBilling::Subscription.sync(object.id, object: object)
@@ -215,7 +215,7 @@ class Pay::PaddleBilling::SubscriptionTest < ActiveSupport::TestCase
   end
 
   test "paddle billing sync uses the first item when every item is a marked add-on" do
-    pay_subscriptions(:paddle_billing).destroy!
+    pay_subscriptions(:paddle_billing).delete
     object = paddle_billing_items(["pri_addon", 2, true, {"pay_addon" => true}])
 
     assert_equal "pri_addon", Pay::PaddleBilling::Subscription.sync(object.id, object: object).processor_plan
