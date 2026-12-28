@@ -518,7 +518,7 @@ class Pay::PaddleBilling::SubscriptionTest < ActiveSupport::TestCase
     quantity = items.find { |price, _| price == plan }&.second || 1
     pay_subscriptions(:paddle_billing).tap do |pay_subscription|
       pay_subscription.update!(processor_plan: plan, quantity: quantity)
-      ::Paddle::Subscription.stubs(:retrieve).with(id: pay_subscription.processor_id).returns(paddle_billing_items(*items))
+      ::Paddle::Subscription.stubs(:retrieve).with(id: pay_subscription.processor_id).returns(::Paddle::Subscription.new(paddle_billing_items(*items)))
     end
   end
 
