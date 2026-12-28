@@ -9,6 +9,7 @@
 * Paddle Billing `resume` now works during the grace period of a canceled subscription, as it does for Stripe, Braintree and Lemon Squeezy. It removes the scheduled cancellation, and `resumable?` returns true until the subscription ends.
 * Paddle Billing `resume` no longer changes a trial with a scheduled pause to `active`.
 * Fix Paddle Classic `refund!` refunding the customer's latest payment instead of the charge's own payment.
+* Fix Paddle Classic `refund!` failing with "The transaction can no longer be refunded". It sent the payment ID instead of the order ID Paddle expects.
 
 ### 13.9.5
 

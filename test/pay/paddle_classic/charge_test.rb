@@ -19,23 +19,23 @@ class Pay::PaddleClassic::ChargeTest < ActiveSupport::TestCase
 
   test "paddle classic refunds in the currency's main unit" do
     charge = create_charge(processor_id: "11018517")
-    ::Paddle::Classic::PaymentsResource.any_instance.stubs(:list).returns(stub(total: 1, data: [{id: 11018517}]))
-    ::Paddle::Classic::PaymentsResource.any_instance.expects(:refund).with(order_id: 11018517, amount: 1.19)
+    ::Paddle::Classic::PaymentsResource.any_instance.stubs(:list).returns(stub(total: 1, data: [paddle_payment(11018517)]))
+    ::Paddle::Classic::PaymentsResource.any_instance.expects(:refund).with(order_id: "15134577-11018517", amount: 1.19)
     charge.refund!
   end
 
   test "paddle classic refunds the charge's own payment, not the latest one" do
     charge = create_charge(processor_id: "11018517")
-    ::Paddle::Classic::PaymentsResource.any_instance.stubs(:list).with(subscription_id: "3576390", is_paid: 1).returns(stub(total: 2, data: [{id: 11018517}, {id: 11018600}]))
-    ::Paddle::Classic::PaymentsResource.any_instance.expects(:refund).with(order_id: 11018517, amount: 1.19)
+    ::Paddle::Classic::PaymentsResource.any_instance.stubs(:list).with(subscription_id: "3576390", is_paid: 1).returns(stub(total: 2, data: [paddle_payment(11018517), paddle_payment(11018600)]))
+    ::Paddle::Classic::PaymentsResource.any_instance.expects(:refund).with(order_id: "15134577-11018517", amount: 1.19)
     charge.refund!
   end
 
   test "paddle classic looks up payments on the charge's own subscription" do
     subscription = @pay_customer.subscriptions.create!(name: "other", processor_id: "123", processor_plan: "594470", status: "active")
     charge = create_charge(processor_id: "11018517", subscription: subscription)
-    ::Paddle::Classic::PaymentsResource.any_instance.stubs(:list).with { |params| params[:subscription_id] == "123" }.returns(stub(total: 1, data: [{id: 11018517}]))
-    ::Paddle::Classic::PaymentsResource.any_instance.expects(:refund).with(order_id: 11018517, amount: 1.19)
+    ::Paddle::Classic::PaymentsResource.any_instance.stubs(:list).with { |params| params[:subscription_id] == "123" }.returns(stub(total: 1, data: [paddle_payment(11018517)]))
+    ::Paddle::Classic::PaymentsResource.any_instance.expects(:refund).with(order_id: "15134577-11018517", amount: 1.19)
     assert_equal 11018517, charge.api_record[:id]
     charge.refund!
   end
@@ -48,7 +48,23 @@ class Pay::PaddleClassic::ChargeTest < ActiveSupport::TestCase
     assert_nil charge.reload.amount_refunded
   end
 
+  test "paddle classic doesn't refund when the receipt URL isn't for the charge's payment" do
+    charge = create_charge(processor_id: "11018517")
+    ::Paddle::Classic::PaymentsResource.any_instance.expects(:refund).never
+
+    [nil, paddle_payment(11018600)[:receipt_url]].each do |receipt_url|
+      ::Paddle::Classic::PaymentsResource.any_instance.stubs(:list).returns(stub(data: [{id: 11018517, receipt_url: receipt_url}]))
+      error = assert_raises(Pay::PaddleClassic::Error) { charge.refund! }
+      assert_match "Order ID not found", error.message
+    end
+    assert_nil charge.reload.amount_refunded
+  end
+
   private
+
+  def paddle_payment(id)
+    {id: id, receipt_url: "https://my.paddle.com/receipt/15134577-#{id}/58042319-chre8cc7b3d10d5-1696e20c8b"}
+  end
 
   def create_charge(processor_id:, subscription: nil)
     @pay_customer.charges.create!(
