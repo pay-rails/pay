@@ -509,8 +509,12 @@ class Pay::PaddleBilling::SubscriptionTest < ActiveSupport::TestCase
 
   # Items are [price, quantity], optionally followed by recurring and the price's custom data
   def paddle_billing_items(*items)
+    paddle_billing_subscription_event(**paddle_billing_items_data(*items))
+  end
+
+  def paddle_billing_items_data(*items)
     items = items.map { |price, quantity, recurring = true, custom_data = nil| {"price" => {"id" => price, "custom_data" => custom_data}, "quantity" => quantity, "recurring" => recurring, "status" => "active"} }
-    paddle_billing_subscription_event("id" => pay_subscriptions(:paddle_billing).processor_id, "items" => items)
+    {"id" => pay_subscriptions(:paddle_billing).processor_id, "customer_id" => @pay_customer.processor_id, "status" => "active", "items" => items}
   end
 
   # The subscription as Pay stores it, with Paddle returning the given items
@@ -518,7 +522,7 @@ class Pay::PaddleBilling::SubscriptionTest < ActiveSupport::TestCase
     quantity = items.find { |price, _| price == plan }&.second || 1
     pay_subscriptions(:paddle_billing).tap do |pay_subscription|
       pay_subscription.update!(processor_plan: plan, quantity: quantity)
-      ::Paddle::Subscription.stubs(:retrieve).with(id: pay_subscription.processor_id).returns(::Paddle::Subscription.new(paddle_billing_items(*items)))
+      ::Paddle::Subscription.stubs(:retrieve).with(id: pay_subscription.processor_id).returns(::Paddle::Subscription.new(paddle_billing_items_data(*items)))
     end
   end
 
