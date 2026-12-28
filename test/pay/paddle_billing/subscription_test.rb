@@ -196,6 +196,41 @@ class Pay::PaddleBilling::SubscriptionTest < ActiveSupport::TestCase
     assert_equal ["pri_new", 3], pay_subscription.reload.values_at(:processor_plan, :quantity)
   end
 
+  test "paddle billing sync creates the subscription with the plan when a marked add-on is listed first" do
+    pay_subscriptions(:paddle_billing).delete
+    object = paddle_billing_items(["pri_addon", 2, true, {"pay_addon" => true}], ["pri_seat", 5])
+
+    pay_subscription = Pay::PaddleBilling::Subscription.sync(object.id, object: object)
+
+    assert_equal ["pri_seat", 5], pay_subscription.values_at(:processor_plan, :quantity)
+  end
+
+  test "paddle billing sync corrects a stored plan that is a marked add-on" do
+    addon = ["pri_addon", 2, true, {"pay_addon" => "true"}]
+    pay_subscription = paddle_billing_subscription_with(addon, ["pri_new", 5])
+    late = paddle_billing_items(addon, ["pri_old", 3])
+
+    Pay::PaddleBilling::Subscription.sync(late.id, object: late)
+
+    assert_equal ["pri_new", 5], pay_subscription.reload.values_at(:processor_plan, :quantity)
+  end
+
+  test "paddle billing sync uses the first item when every item is a marked add-on" do
+    pay_subscriptions(:paddle_billing).delete
+    object = paddle_billing_items(["pri_addon", 2, true, {"pay_addon" => true}])
+
+    assert_equal "pri_addon", Pay::PaddleBilling::Subscription.sync(object.id, object: object).processor_plan
+  end
+
+  test "paddle billing change_quantity changes the plan when the stored plan is a marked add-on" do
+    pay_subscription = paddle_billing_subscription_with(["pri_addon", 2, true, {"pay_addon" => true}], ["pri_seat", 1])
+    expects_items_update([{price_id: "pri_addon", quantity: 2}, {price_id: "pri_seat", quantity: 5}])
+
+    pay_subscription.change_quantity(5)
+
+    assert_equal ["pri_seat", 5], pay_subscription.reload.values_at(:processor_plan, :quantity)
+  end
+
   test "paddle billing sync reads the current items when a late webhook doesn't include the plan" do
     pay_subscription = paddle_billing_subscription_with(["pri_addon", 2], ["pri_new", 5], plan: "pri_new")
     late = paddle_billing_items(["pri_addon", 2], ["pri_seat", 5])
@@ -472,10 +507,14 @@ class Pay::PaddleBilling::SubscriptionTest < ActiveSupport::TestCase
 
   private
 
-  # Items are [price, quantity] or [price, quantity, recurring]
+  # Items are [price, quantity], optionally followed by recurring and the price's custom data
   def paddle_billing_items(*items)
-    items = items.map { |price, quantity, recurring = true| {"price" => {"id" => price}, "quantity" => quantity, "recurring" => recurring, "status" => "active"} }
-    paddle_billing_subscription_event("id" => pay_subscriptions(:paddle_billing).processor_id, "items" => items)
+    paddle_billing_subscription_event(**paddle_billing_items_data(*items))
+  end
+
+  def paddle_billing_items_data(*items)
+    items = items.map { |price, quantity, recurring = true, custom_data = nil| {"price" => {"id" => price, "custom_data" => custom_data}, "quantity" => quantity, "recurring" => recurring, "status" => "active"} }
+    {"id" => pay_subscriptions(:paddle_billing).processor_id, "customer_id" => @pay_customer.processor_id, "status" => "active", "items" => items}
   end
 
   # The subscription as Pay stores it, with Paddle returning the given items
@@ -483,7 +522,7 @@ class Pay::PaddleBilling::SubscriptionTest < ActiveSupport::TestCase
     quantity = items.find { |price, _| price == plan }&.second || 1
     pay_subscriptions(:paddle_billing).tap do |pay_subscription|
       pay_subscription.update!(processor_plan: plan, quantity: quantity)
-      ::Paddle::Subscription.stubs(:retrieve).with(id: pay_subscription.processor_id).returns(paddle_billing_items(*items))
+      ::Paddle::Subscription.stubs(:retrieve).with(id: pay_subscription.processor_id).returns(::Paddle::Subscription.new(paddle_billing_items_data(*items)))
     end
   end
 

@@ -23,9 +23,9 @@ module Pay
           subscription = object || ::Paddle::Subscription.retrieve(id: subscription_id)
           return unless (pay_customer = find_pay_customer(subscription.customer_id))
 
-          # Webhooks can arrive late or out of order. If the stored plan isn't in this one, read the current items
-          # from Paddle so an old event can't make an add-on the plan
-          if object && (plan = where(customer: pay_customer, processor_id: subscription_id).pick(:processor_plan)) && subscription.items&.none? { |entry| entry.price.id == plan }
+          # Webhooks can arrive late or out of order. If the stored plan isn't in this one, or is a marked add-on,
+          # read the current items from Paddle so an old event can't store the wrong plan
+          if object && (plan = where(customer: pay_customer, processor_id: subscription_id).pick(:processor_plan)) && without_add_ons(subscription.items.to_a).none? { |entry| entry.price.id == plan }
             subscription = ::Paddle::Subscription.retrieve(id: subscription_id)
           end
 
@@ -41,8 +41,8 @@ module Pay
             status: subscription.status
           }
 
-          if subscription.items&.first
-            item = subscription.items.first
+          plan_items = without_add_ons(subscription.items.to_a)
+          if (item = plan_items.first)
             attributes[:processor_plan] = item.price.id
             attributes[:quantity] = item.quantity
           end
@@ -73,8 +73,8 @@ module Pay
           # Update or create the subscription
           if (pay_subscription = find_by(customer: pay_customer, processor_id: subscription_id))
             pay_subscription.with_lock do
-              # Paddle doesn't promise an order for items, so the first one may be an add-on. Keep following the current plan
-              if (plan_item = subscription.items&.find { |entry| entry.price.id == pay_subscription.processor_plan })
+              # Paddle doesn't promise an order for items, so the first one may be an unmarked add-on. Keep following the current plan
+              if (plan_item = plan_items.find { |entry| entry.price.id == pay_subscription.processor_plan })
                 attributes[:processor_plan] = plan_item.price.id
                 attributes[:quantity] = plan_item.quantity
               end
@@ -85,6 +85,12 @@ module Pay
             create!(attributes.merge(customer: pay_customer, name: name, processor_id: subscription_id))
           end
         end
+      end
+
+      # Paddle has no field that tells add-ons from plans, so apps mark add-on prices with pay_addon in their custom data.
+      # A subscription still needs a plan, so when every item is marked they're all returned
+      def self.without_add_ons(items)
+        items.reject { |item| item.price.custom_data&.pay_addon.to_s == "true" }.presence || items
       end
 
       def api_record(**options)
@@ -218,7 +224,8 @@ module Pay
       def current_items
         # Only recurring items can be sent
         items = ::Paddle::Subscription.retrieve(id: processor_id).items.to_a.reject { |item| item.recurring == false }
-        plan_item = items.find { |item| item.price.id == processor_plan } || (items.first if items.one?)
+        plan_items = self.class.without_add_ons(items)
+        plan_item = plan_items.find { |item| item.price.id == processor_plan } || (plan_items.first if plan_items.one?)
         raise Error, "Couldn't find #{processor_plan} in the subscription's items. Sync the subscription and try again." unless plan_item
 
         [items, plan_item]
